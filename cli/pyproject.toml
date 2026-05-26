@@ -1,0 +1,23 @@
+[project]
+name = "cli-client"
+version = "0.1.0"
+description = "DevSecOps platform CLI client"
+requires-python = ">=3.9"
+dependencies = [
+    "typer>=0.9.0",
+    "rich>=13.0.0",
+    "httpx>=0.25.0",
+]
+
+[project.scripts]
+devsecops-cli = "client:app"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+
+[project.optional-dependencies]
+test = ["pytest"]

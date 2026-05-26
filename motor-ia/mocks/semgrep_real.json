@@ -1,0 +1,13 @@
+{
+  "results": [
+    {
+      "check_id": "javascript.express.security.injection.tainted-sql-string",
+      "path": "db.js",
+      "start": {"line": 12},
+      "extra": {
+        "message": "Detectada posible Inyección SQL por concatenación de strings con input no validado.",
+        "severity": "CRITICAL"
+      }
+    }
+  ]
+}

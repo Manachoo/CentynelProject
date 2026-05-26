@@ -1,0 +1,13 @@
+{
+  "results": [
+    {
+      "check_id": "sql-injection",
+      "path": "src/db/queries.py",
+      "start": {"line": 42},
+      "extra": {
+        "message": "Possible SQL injection detected.",
+        "severity": "ERROR"
+      }
+    }
+  ]
+}

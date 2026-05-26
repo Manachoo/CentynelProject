@@ -1,0 +1,7 @@
+pyproject.toml
+cli_client.egg-info/PKG-INFO
+cli_client.egg-info/SOURCES.txt
+cli_client.egg-info/dependency_links.txt
+cli_client.egg-info/entry_points.txt
+cli_client.egg-info/requires.txt
+cli_client.egg-info/top_level.txt

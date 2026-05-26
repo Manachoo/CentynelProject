@@ -1,0 +1,2 @@
+[console_scripts]
+devsecops-cli = client:app
