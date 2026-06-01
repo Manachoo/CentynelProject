@@ -2,8 +2,8 @@ import time
 import typer
 from rich import print
 
-from .api import submit_scan, poll_status
-from .ui import display_error, get_spinner, render_report
+from api import submit_scan, poll_status
+from ui import display_error, get_spinner, render_report
 
 app = typer.Typer()
 

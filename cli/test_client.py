@@ -45,3 +45,17 @@ def test_scan_interactive_abort(mock_prompt):
 
     assert result.exit_code == 1
     assert "An unexpected error occurred:" not in result.stdout
+
+@patch("cli.client.submit_scan")
+@patch("cli.client.poll_status")
+@patch("cli.client.render_report")
+@patch("cli.client.typer.prompt")
+def test_scan_argument_provided(mock_prompt, mock_render, mock_poll, mock_submit):
+    mock_submit.return_value = "task-123"
+    mock_poll.return_value = {"status": "COMPLETED", "ai_verdict": {}}
+
+    result = runner.invoke(app, ["https://github.com/repo/test"])
+
+    mock_prompt.assert_not_called()
+    assert result.exit_code == 0
+    assert "Scan submitted successfully." in result.stdout
