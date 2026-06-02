@@ -1,0 +1,541 @@
+"""Integration tests for the orchestrator graph.
+
+Tests the LangGraph StateGraph fan-out/fan-in topology, state management,
+and end-to-end audit pipeline execution with mocked specialist agents.
+"""
+
+from unittest.mock import Mock, patch
+
+import pytest
+from langchain_core.language_models import BaseChatModel
+
+from src.agents.orchestrator.graph import (
+    OrchestratorState,
+    build_orchestrator_graph,
+    compile_orchestrator,
+    run_audit,
+    _synthesize_node,
+)
+from src.models.schema import AuditFinding, DataFlowTrace
+
+
+@pytest.fixture
+def mock_llm():
+    """Create a mock LLM for testing."""
+    llm = Mock(spec=BaseChatModel)
+    mock_structured_llm = Mock()
+    llm.with_structured_output.return_value = mock_structured_llm
+    return llm
+
+
+@pytest.fixture
+def sample_heatmap():
+    """Sample SAST heatmap for testing."""
+    return {
+        "sast_findings": ["Potential SQL injection at src/app.py:42"],
+        "hotspots": ["src/app.py", "src/controllers/"],
+        "status": "completed",
+    }
+
+
+@pytest.fixture
+def sample_code_context():
+    """Sample code context for testing."""
+    return """
+    def get_user(user_id):
+        query = f'SELECT * FROM users WHERE id = {user_id}'
+        return db.execute(query)
+    """
+
+
+@pytest.fixture
+def sample_findings():
+    """Create sample findings for testing."""
+    return [
+        AuditFinding(
+            vulnerability_type="SQL Injection",
+            severity="Critical",
+            data_flow_trace=[
+                DataFlowTrace(
+                    file_path="src/app.py",
+                    line_number=42,
+                    code_snippet="query = f'SELECT * FROM users WHERE id = {user_id}'",
+                    description="Unsanitized input to SQL query",
+                )
+            ],
+            logical_poc="SQL injection via user_id parameter",
+            blast_radius=9,
+            remediation="Use parameterized queries",
+        ),
+        AuditFinding(
+            vulnerability_type="IDOR",
+            severity="High",
+            data_flow_trace=[
+                DataFlowTrace(
+                    file_path="src/api/users.py",
+                    line_number=15,
+                    code_snippet="user = User.objects.get(id=request.data['user_id'])",
+                    description="Direct object reference without ownership check",
+                )
+            ],
+            logical_poc="Access other users' data by changing user_id",
+            blast_radius=8,
+            remediation="Add ownership validation",
+        ),
+    ]
+
+
+class TestOrchestratorGraphStructure:
+    """Tests for the orchestrator graph topology and structure."""
+
+    def test_build_orchestrator_graph_returns_state_graph(self, mock_llm):
+        """Test that build_orchestrator_graph returns a StateGraph."""
+        from langgraph.graph import StateGraph
+
+        graph = build_orchestrator_graph(mock_llm)
+        assert isinstance(graph, StateGraph)
+
+    def test_graph_has_all_specialist_nodes(self, mock_llm):
+        """Test that the graph contains guardian, hunter, and inquisitor nodes."""
+        graph = build_orchestrator_graph(mock_llm)
+        node_names = set(graph.nodes.keys())
+
+        assert "guardian" in node_names
+        assert "hunter" in node_names
+        assert "inquisitor" in node_names
+
+    def test_graph_has_synthesize_node(self, mock_llm):
+        """Test that the graph contains the synthesize node."""
+        graph = build_orchestrator_graph(mock_llm)
+        node_names = set(graph.nodes.keys())
+
+        assert "synthesize" in node_names
+
+    def test_graph_compiles_successfully(self, mock_llm):
+        """Test that the graph can be compiled without errors."""
+        graph = build_orchestrator_graph(mock_llm)
+        compiled = graph.compile()
+        assert compiled is not None
+
+    def test_compile_orchestrator_returns_compiled_graph(self, mock_llm):
+        """Test that compile_orchestrator returns a compiled graph."""
+        compiled = compile_orchestrator(mock_llm)
+        assert compiled is not None
+
+
+class TestOrchestratorFanOut:
+    """Tests for the fan-out logic that launches specialists in parallel."""
+
+    def test_fan_out_edges_from_start(self, mock_llm):
+        """Test that START connects to all three specialist nodes."""
+        from langgraph.graph import START
+
+        graph = build_orchestrator_graph(mock_llm)
+
+        # Edges are tuples (source, target) on uncompiled StateGraph
+        start_edges = [
+            edge for edge in graph.edges if edge[0] == START
+        ]
+
+        target_nodes = {edge[1] for edge in start_edges}
+        assert "guardian" in target_nodes
+        assert "hunter" in target_nodes
+        assert "inquisitor" in target_nodes
+
+    def test_all_specialists_launched_from_start(self, mock_llm):
+        """Test that all three specialists are launched from START (parallel execution)."""
+        from langgraph.graph import START
+
+        graph = build_orchestrator_graph(mock_llm)
+        compiled = graph.compile()
+
+        # Get the graph structure
+        graph_dict = compiled.get_graph()
+
+        # Verify START has edges to all three specialists
+        outgoing_edges = [
+            edge for edge in graph_dict.edges if edge.source == START
+        ]
+
+        targets = {edge.target for edge in outgoing_edges}
+        assert len(targets) == 3
+        assert targets == {"guardian", "hunter", "inquisitor"}
+
+
+class TestOrchestratorFanIn:
+    """Tests for the fan-in logic that collects findings from specialists."""
+
+    def test_fan_in_edges_to_synthesize(self, mock_llm):
+        """Test that all specialist nodes connect to synthesize."""
+        graph = build_orchestrator_graph(mock_llm)
+
+        # Check edges to synthesize
+        synthesize_edges = [
+            edge for edge in graph.edges if edge.target == "synthesize"
+        ]
+
+        source_nodes = {edge.source for edge in synthesize_edges}
+        assert "guardian" in source_nodes
+        assert "hunter" in source_nodes
+        assert "inquisitor" in source_nodes
+
+    def test_synthesize_connects_to_end(self, mock_llm):
+        """Test that synthesize node connects to END."""
+        from langgraph.graph import END
+
+        graph = build_orchestrator_graph(mock_llm)
+
+        # Check edge from synthesize to END
+        end_edges = [
+            edge for edge in graph.edges if edge.target == END
+        ]
+
+        source_nodes = {edge.source for edge in end_edges}
+        assert "synthesize" in source_nodes
+
+    def test_synthesize_node_generates_report(self, sample_findings):
+        """Test that _synthesize_node generates a report from findings."""
+        state: OrchestratorState = {
+            "heatmap": {},
+            "code_context": "",
+            "findings": sample_findings,
+            "report": "",
+        }
+
+        result = _synthesize_node(state)
+
+        assert "report" in result
+        assert "# Security Audit Report" in result["report"]
+        assert "SQL Injection" in result["report"]
+        assert "IDOR" in result["report"]
+
+    def test_synthesize_node_handles_empty_findings(self):
+        """Test that _synthesize_node handles empty findings list."""
+        state: OrchestratorState = {
+            "heatmap": {},
+            "code_context": "",
+            "findings": [],
+            "report": "",
+        }
+
+        result = _synthesize_node(state)
+
+        assert "report" in result
+        assert "No vulnerabilities found" in result["report"]
+
+
+class TestOrchestratorStateManagement:
+    """Tests for state management and the findings reducer."""
+
+    def test_findings_uses_add_reducer(self):
+        """Test that findings field uses operator.add for aggregation."""
+        from operator import add
+        from typing import get_type_hints
+
+        hints = get_type_hints(OrchestratorState, include_extras=True)
+
+        # Check that findings has Annotated type with operator.add
+        findings_annotation = hints.get("findings")
+        assert findings_annotation is not None
+
+        # Extract metadata from Annotated
+        if hasattr(findings_annotation, "__metadata__"):
+            assert add in findings_annotation.__metadata__
+
+    def test_state_accumulates_findings(self, sample_findings):
+        """Test that findings accumulate from multiple specialist nodes."""
+        from operator import add as op_add
+
+        initial_findings: list = []
+
+        # Simulate guardian returning one finding
+        guardian_update = [sample_findings[0]]
+
+        # Simulate hunter returning another finding
+        hunter_update = [sample_findings[1]]
+
+        # The reducer should accumulate these
+        accumulated = op_add(initial_findings, guardian_update)
+        accumulated = op_add(accumulated, hunter_update)
+
+        assert len(accumulated) == 2
+        assert sample_findings[0] in accumulated
+        assert sample_findings[1] in accumulated
+
+
+class TestOrchestratorEndToEnd:
+    """End-to-end tests for the orchestrator pipeline."""
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_run_audit_returns_state_with_report(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that run_audit returns a state dict with a Markdown report."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]  # Duplicate
+
+        result = run_audit(mock_llm, sample_heatmap, sample_code_context)
+
+        assert isinstance(result, dict)
+        assert "report" in result
+        assert "# Security Audit Report" in result["report"]
+        assert len(result["report"]) > 0
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_run_audit_calls_all_specialists(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that run_audit invokes all three specialist agents."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        run_audit(mock_llm, sample_heatmap, sample_code_context)
+
+        # Verify all specialists were called
+        mock_guardian.assert_called_once_with(
+            mock_llm, sample_heatmap, sample_code_context
+        )
+        mock_hunter.assert_called_once_with(
+            mock_llm, sample_heatmap, sample_code_context
+        )
+        mock_inquisitor.assert_called_once_with(
+            mock_llm, sample_heatmap, sample_code_context
+        )
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_run_audit_deduplicates_findings(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that run_audit deduplicates findings in the final report."""
+        # All specialists return the same finding (duplicates)
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[0]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        result = run_audit(mock_llm, sample_heatmap, sample_code_context)
+        report = result["report"]
+
+        # Report should mention deduplication
+        assert "after deduplication from 3 raw" in report
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_run_audit_sorts_by_blast_radius(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that run_audit sorts findings by blast_radius descending."""
+        # Return findings with different blast radii
+        mock_guardian.return_value = sample_findings[1]  # blast_radius=8
+        mock_hunter.return_value = sample_findings[0]  # blast_radius=9
+        mock_inquisitor.return_value = sample_findings[1]  # blast_radius=8
+
+        result = run_audit(mock_llm, sample_heatmap, sample_code_context)
+        report = result["report"]
+
+        # SQL Injection (blast_radius=9) should appear before IDOR (8)
+        sqli_pos = report.find("SQL Injection")
+        idor_pos = report.find("IDOR")
+
+        assert sqli_pos < idor_pos
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_run_audit_collects_findings_in_state(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that run_audit accumulates all findings in the final state."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        result = run_audit(mock_llm, sample_heatmap, sample_code_context)
+
+        # findings should have 3 entries (one from each specialist)
+        assert "findings" in result
+        assert len(result["findings"]) == 3
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_run_audit_with_minimal_findings(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+    ):
+        """Test that run_audit handles minimal valid findings."""
+        minimal_finding = AuditFinding(
+            vulnerability_type="Info",
+            severity="Low",
+            data_flow_trace=[
+                DataFlowTrace(
+                    file_path="test.py",
+                    line_number=1,
+                    code_snippet="pass",
+                    description="No issues",
+                )
+            ],
+            logical_poc="N/A",
+            blast_radius=1,
+            remediation="No action needed",
+        )
+
+        mock_guardian.return_value = minimal_finding
+        mock_hunter.return_value = minimal_finding
+        mock_inquisitor.return_value = minimal_finding
+
+        result = run_audit(mock_llm, sample_heatmap, sample_code_context)
+
+        assert "# Security Audit Report" in result["report"]
+        assert isinstance(result["report"], str)
+
+
+class TestOrchestratorGraphExecution:
+    """Tests for graph execution and state transitions."""
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_graph_executes_all_nodes(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that the graph executes all nodes in the correct order."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        compiled = compile_orchestrator(mock_llm)
+
+        final_state = compiled.invoke({
+            "heatmap": sample_heatmap,
+            "code_context": sample_code_context,
+            "findings": [],
+            "report": "",
+        })
+
+        # Verify final state has report
+        assert "report" in final_state
+        assert len(final_state["report"]) > 0
+
+        # Verify findings were accumulated
+        assert len(final_state["findings"]) == 3
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_graph_state_transitions(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that state transitions follow the expected topology."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        compiled = compile_orchestrator(mock_llm)
+
+        final_state = compiled.invoke({
+            "heatmap": sample_heatmap,
+            "code_context": sample_code_context,
+            "findings": [],
+            "report": "",
+        })
+
+        # After execution:
+        # - findings should have 3 entries (one from each specialist)
+        # - report should be generated
+        assert len(final_state["findings"]) == 3
+        assert final_state["report"] != ""
+        assert "# Security Audit Report" in final_state["report"]
+
+    @patch("src.agents.orchestrator.graph.run_guardian")
+    @patch("src.agents.orchestrator.graph.run_hunter")
+    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    def test_graph_handles_specialist_failure_gracefully(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that the graph continues even if one specialist fails."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.side_effect = RuntimeError("LLM API error")
+        mock_inquisitor.return_value = sample_findings[1]
+
+        compiled = compile_orchestrator(mock_llm)
+
+        final_state = compiled.invoke({
+            "heatmap": sample_heatmap,
+            "code_context": sample_code_context,
+            "findings": [],
+            "report": "",
+        })
+
+        # Guardian and Inquisitor findings should still be present
+        assert len(final_state["findings"]) == 2
+        assert final_state["report"] != ""
