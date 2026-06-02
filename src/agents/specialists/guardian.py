@@ -1,0 +1,106 @@
+"""Guardian specialist agent.
+
+Identifies trust boundary violations: untrusted input crossing into sensitive
+sinks without adequate validation or sanitization.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.prompts import ChatPromptTemplate
+
+from src.models.schema import AuditFinding
+
+GUARDIAN_SYSTEM_PROMPT = """\
+You are Guardián, a specialist security agent focused on trust boundary verification.
+
+Your mission: identify instances where untrusted input crosses trust boundaries \
+without adequate validation or sanitization.
+
+Focus areas:
+- HTTP request parameters (query strings, body, headers) reaching internal services.
+- File uploads or external API responses used without validation.
+- Environment variables or config values injected into sensitive operations.
+- Missing input validation before data reaches databases, file systems, or shells.
+- Sensitive data exposure: credentials, API keys, or PII logged or leaked.
+- Insecure deserialization of untrusted data.
+
+For every finding you produce, you MUST:
+1. Provide a verifiable `data_flow_trace` showing the exact path from the \
+   untrusted source to the sensitive sink.
+2. Include a `logical_poc` explaining how an attacker could exploit the gap.
+3. Score the `blast_radius` (1-10) based on how many downstream components \
+   are affected.
+
+If you cannot build a continuous, verifiable data flow trace, DISCARD the \
+finding. Do NOT report speculative or unanchored vulnerabilities.
+"""
+
+GUARDIAN_HUMAN_PROMPT = """\
+Analyze the following codebase context and SAST heat map for trust boundary \
+violations.
+
+## SAST Heat Map
+{heatmap}
+
+## Code Context
+{code_context}
+
+Return your findings as a list of AuditFinding objects. Each finding must \
+include a complete data_flow_trace from the untrusted source to the sensitive \
+sink, a logical proof of concept, and a blast_radius score.
+"""
+
+
+def create_guardian_agent(
+    llm: BaseChatModel,
+    *,
+    prompt: Optional[ChatPromptTemplate] = None,
+) -> Any:
+    """Create a Guardian agent bound to the AuditFinding structured output.
+
+    Args:
+        llm: A LangChain chat model that supports ``with_structured_output``.
+        prompt: Optional custom prompt template. Defaults to the built-in
+            Guardián system + human prompt.
+
+    Returns:
+        A LangChain chain (Runnable) that accepts ``{"heatmap": ..., "code_context": ...}``
+        and produces an ``AuditFinding`` via structured output.
+    """
+    if prompt is None:
+        prompt = ChatPromptTemplate.from_messages(
+            [
+                ("system", GUARDIAN_SYSTEM_PROMPT),
+                ("human", GUARDIAN_HUMAN_PROMPT),
+            ]
+        )
+
+    structured_llm = llm.with_structured_output(AuditFinding)
+    return prompt | structured_llm
+
+
+def run_guardian(
+    llm: BaseChatModel,
+    heatmap: Dict[str, Any],
+    code_context: str,
+    *,
+    prompt: Optional[ChatPromptTemplate] = None,
+) -> AuditFinding:
+    """Convenience function to run the Guardian agent synchronously.
+
+    Args:
+        llm: Chat model with structured output support.
+        heatmap: SAST heat map dictionary from the ingestion pipeline.
+        code_context: Source code context string to analyze.
+        prompt: Optional custom prompt template.
+
+    Returns:
+        An ``AuditFinding`` with trust boundary violation details.
+    """
+    chain = create_guardian_agent(llm, prompt=prompt)
+    return chain.invoke(
+        {"heatmap": str(heatmap), "code_context": code_context}
+    )
