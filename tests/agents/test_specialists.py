@@ -9,28 +9,26 @@ from unittest.mock import Mock
 import pytest
 from langchain_core.language_models import BaseChatModel
 
-from src.agents.specialists.guardian import create_guardian_agent, run_guardian
-from src.agents.specialists.hunter import create_hunter_agent, run_hunter
-from src.agents.specialists.inquisitor import create_inquisitor_agent, run_inquisitor
-from src.models.schema import AuditFinding, DataFlowTrace
+from ia_forense.agents.specialists.guardian import create_guardian_agent, run_guardian
+from ia_forense.agents.specialists.hunter import create_hunter_agent, run_hunter
+from ia_forense.agents.specialists.inquisitor import create_inquisitor_agent, run_inquisitor
+from ia_forense.models.schema import AuditFinding
 
 
-def _make_valid_finding(vuln_type="SQL Injection", severity="Critical", blast_radius=9):
+def _make_valid_finding(vuln_type="Injection", severity="Critical", blast_radius="Systemic"):
     """Helper to create a valid AuditFinding for testing."""
     return AuditFinding(
-        vulnerability_type=vuln_type,
-        severity=severity,
-        data_flow_trace=[
-            DataFlowTrace(
-                file_path="src/app.py",
-                line_number=42,
-                code_snippet="query = f'SELECT * FROM users WHERE id = {user_id}'",
-                description="Unsanitized user input concatenated into SQL query"
-            )
-        ],
-        logical_poc="Attacker sends user_id=1 OR 1=1 to dump the users table",
-        blast_radius=blast_radius,
-        remediation="Use parameterized queries instead of string concatenation"
+        file_path="src/app.py",
+        start_line=42,
+        end_line=43,
+        category="Injection",
+        severity="Critical",
+        blast_radius="Systemic",
+        issue_title="SQL Injection",
+        data_flow_trace="1. source -> 2. sink",
+        proof_of_concept="Attacker sends user_id=1 OR 1=1 to dump the users table",
+        evidence="Unsanitized user input concatenated into SQL query",
+        suggested_fix="Use parameterized queries instead of string concatenation"
     )
 
 

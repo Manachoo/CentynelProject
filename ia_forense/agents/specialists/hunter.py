@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from src.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding
 
 HUNTER_SYSTEM_PROMPT = """\
 You are Cazador (Hunter), a specialist security agent focused on data flow \
@@ -30,9 +30,9 @@ Focus areas:
 For every finding you produce, you MUST:
 1. Provide a complete `data_flow_trace` showing each hop from the source \
    input to the vulnerable sink execution.
-2. Include a `logical_poc` with a concrete payload that would exploit the \
+2. Include a `proof_of_concept` with a concrete payload that would exploit the \
    injection point.
-3. Score the `blast_radius` (1-10) based on data exposure or system impact.
+3. Score the `blast_radius` as 'Isolated', 'Modular', or 'Systemic' based on data exposure or system impact.
 
 ANTI-HALLUCINATION RULE: If you cannot prove a continuous, verifiable trace \
 from source to sink within the provided code, DISCARD the finding. Never \
@@ -52,7 +52,7 @@ vulnerabilities by tracing data flow from source to sink.
 Return your findings as a list of AuditFinding objects. Each finding must \
 include a complete data_flow_trace from the source input to the vulnerable \
 sink, a logical proof of concept with a concrete exploit payload, and a \
-blast_radius score.
+blast_radius score ('Isolated', 'Modular', or 'Systemic').
 """
 
 

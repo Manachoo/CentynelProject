@@ -5,12 +5,12 @@ Tests deduplication logic, blast_radius sorting, and Markdown formatting.
 
 import pytest
 
-from src.agents.synthesizer.report import (
+from ia_forense.agents.synthesizer.report import (
     deduplicate,
     generate_report,
     sort_by_blast_radius,
 )
-from src.models.schema import AuditFinding, DataFlowTrace
+from ia_forense.models.schema import AuditFinding
 
 
 @pytest.fixture
@@ -18,49 +18,43 @@ def sample_findings():
     """Create a list of sample findings for testing."""
     return [
         AuditFinding(
-            vulnerability_type="SQL Injection",
+            file_path="src/app.py",
+            start_line=42,
+            end_line=43,
+            category="Injection",
             severity="Critical",
-            data_flow_trace=[
-                DataFlowTrace(
-                    file_path="src/app.py",
-                    line_number=42,
-                    code_snippet="query = f'SELECT * FROM users WHERE id = {user_id}'",
-                    description="Unsanitized input to SQL query"
-                )
-            ],
-            logical_poc="SQL injection via user_id parameter",
-            blast_radius=9,
-            remediation="Use parameterized queries"
+            blast_radius="Systemic",
+            issue_title="SQL Injection",
+            data_flow_trace="1. user input",
+            proof_of_concept="SQL injection via user_id parameter",
+            evidence="Unsanitized input to SQL query",
+            suggested_fix="Use parameterized queries"
         ),
         AuditFinding(
-            vulnerability_type="IDOR",
-            severity="High",
-            data_flow_trace=[
-                DataFlowTrace(
-                    file_path="src/api/users.py",
-                    line_number=15,
-                    code_snippet="user = User.objects.get(id=request.data['user_id'])",
-                    description="Direct object reference without ownership check"
-                )
-            ],
-            logical_poc="Access other users' data by changing user_id",
-            blast_radius=8,
-            remediation="Add ownership validation"
+            file_path="src/api/users.py",
+            start_line=15,
+            end_line=16,
+            category="Broken Access Control",
+            severity="Warning",
+            blast_radius="Modular",
+            issue_title="IDOR",
+            data_flow_trace="1. request data",
+            proof_of_concept="Access other users' data by changing user_id",
+            evidence="Direct object reference without ownership check",
+            suggested_fix="Add ownership validation"
         ),
         AuditFinding(
-            vulnerability_type="XSS",
-            severity="Medium",
-            data_flow_trace=[
-                DataFlowTrace(
-                    file_path="src/templates/profile.html",
-                    line_number=23,
-                    code_snippet="{{ user.bio }}",
-                    description="Unescaped user input in template"
-                )
-            ],
-            logical_poc="Inject script tag via bio field",
-            blast_radius=6,
-            remediation="Escape user input in templates"
+            file_path="src/templates/profile.html",
+            start_line=23,
+            end_line=24,
+            category="Injection",
+            severity="Suggestion",
+            blast_radius="Isolated",
+            issue_title="XSS",
+            data_flow_trace="1. user bio",
+            proof_of_concept="Inject script tag via bio field",
+            evidence="Unescaped user input in template",
+            suggested_fix="Escape user input in templates"
         ),
     ]
 
@@ -70,19 +64,17 @@ def duplicate_findings(sample_findings):
     """Create findings with duplicates for testing deduplication."""
     # Duplicate of the first finding with lower blast_radius
     duplicate = AuditFinding(
-        vulnerability_type="SQL Injection",
+        file_path="src/app.py",
+        start_line=42,
+        end_line=43,
+        category="Injection",
         severity="Critical",
-        data_flow_trace=[
-            DataFlowTrace(
-                file_path="src/app.py",
-                line_number=42,
-                code_snippet="query = f'SELECT * FROM users WHERE id = {user_id}'",
-                description="Unsanitized input to SQL query"
-            )
-        ],
-        logical_poc="SQL injection via user_id parameter",
-        blast_radius=7,  # Lower blast_radius
-        remediation="Use parameterized queries"
+        blast_radius="Modular",  # Lower blast_radius
+        issue_title="SQL Injection",
+        data_flow_trace="1. user input",
+        proof_of_concept="SQL injection via user_id parameter",
+        evidence="Unsanitized input to SQL query",
+        suggested_fix="Use parameterized queries"
     )
     
     return sample_findings + [duplicate]
@@ -104,11 +96,11 @@ class TestDeduplication:
         
         # Find the SQL Injection finding
         sqli_finding = next(
-            f for f in result if f.vulnerability_type == "SQL Injection"
+            f for f in result if f.issue_title == "SQL Injection"
         )
         
-        # Should keep the one with blast_radius=9, not 7
-        assert sqli_finding.blast_radius == 9
+        # Should keep the one with blast_radius="Systemic", not "Modular"
+        assert sqli_finding.blast_radius == "Systemic"
     
     def test_deduplicate_no_duplicates(self, sample_findings):
         """Test that deduplicate works when there are no duplicates."""
@@ -124,39 +116,71 @@ class TestDeduplication:
         """Test that findings with different files are not considered duplicates."""
         findings = [
             AuditFinding(
-                vulnerability_type="SQL Injection",
+                file_path="src/app.py",
+                start_line=42,
+                end_line=43,
+                category="Injection",
                 severity="Critical",
-                data_flow_trace=[
-                    DataFlowTrace(
-                        file_path="src/app.py",
-                        line_number=42,
-                        code_snippet="code1",
-                        description="desc1"
-                    )
-                ],
-                logical_poc="poc1",
-                blast_radius=9,
-                remediation="fix1"
+                blast_radius="Systemic",
+                issue_title="SQL Injection",
+                data_flow_trace="1. user input",
+                proof_of_concept="poc1",
+                evidence="desc1",
+                suggested_fix="fix1"
             ),
             AuditFinding(
-                vulnerability_type="SQL Injection",
+                file_path="src/other.py",  # Different file
+                start_line=42,
+                end_line=43,
+                category="Injection",
                 severity="Critical",
-                data_flow_trace=[
-                    DataFlowTrace(
-                        file_path="src/other.py",  # Different file
-                        line_number=42,
-                        code_snippet="code2",
-                        description="desc2"
-                    )
-                ],
-                logical_poc="poc2",
-                blast_radius=8,
-                remediation="fix2"
+                blast_radius="Modular",
+                issue_title="SQL Injection",
+                data_flow_trace="1. user input",
+                proof_of_concept="poc2",
+                evidence="desc2",
+                suggested_fix="fix2"
             ),
         ]
         
         result = deduplicate(findings)
         assert len(result) == 2
+
+    def test_deduplicate_overlapping_ranges(self):
+        """Test that deduplicate handles overlapping line ranges."""
+        findings = [
+            AuditFinding(
+                file_path="src/app.py",
+                start_line=40,
+                end_line=45,
+                category="Injection",
+                severity="Critical",
+                blast_radius="Modular",
+                issue_title="SQL Injection",
+                data_flow_trace="1. user input",
+                proof_of_concept="poc1",
+                evidence="desc1",
+                suggested_fix="fix1"
+            ),
+            AuditFinding(
+                file_path="src/app.py",
+                start_line=42,
+                end_line=48,
+                category="Injection",
+                severity="Critical",
+                blast_radius="Systemic",
+                issue_title="SQL Injection",
+                data_flow_trace="1. user input",
+                proof_of_concept="poc2",
+                evidence="desc2",
+                suggested_fix="fix2"
+            ),
+        ]
+        
+        result = deduplicate(findings)
+        assert len(result) == 1
+        assert result[0].blast_radius == "Systemic"
+        assert result[0].start_line == 42
 
 
 class TestSortByBlastRadius:
@@ -166,15 +190,16 @@ class TestSortByBlastRadius:
         """Test that findings are sorted by blast_radius in descending order."""
         result = sort_by_blast_radius(sample_findings)
         
-        blast_radii = [f.blast_radius for f in result]
+        blast_weights = {"Systemic": 3, "Modular": 2, "Isolated": 1}
+        blast_radii = [blast_weights[f.blast_radius] for f in result]
         assert blast_radii == sorted(blast_radii, reverse=True)
     
     def test_sort_highest_first(self, sample_findings):
         """Test that the highest blast_radius finding comes first."""
         result = sort_by_blast_radius(sample_findings)
         
-        assert result[0].blast_radius == 9
-        assert result[0].vulnerability_type == "SQL Injection"
+        assert result[0].blast_radius == "Systemic"
+        assert result[0].issue_title == "SQL Injection"
     
     def test_sort_empty_list(self):
         """Test that sort handles empty list."""
@@ -211,7 +236,7 @@ class TestGenerateReport:
         """Test that report shows findings sorted by blast_radius."""
         report = generate_report(sample_findings)
         
-        # SQL Injection (blast_radius=9) should appear before IDOR (8)
+        # Systemic (SQL Injection) should appear before Modular (IDOR)
         sqli_pos = report.find("SQL Injection")
         idor_pos = report.find("IDOR")
         
@@ -224,7 +249,7 @@ class TestGenerateReport:
         # Check for required sections
         assert "**Data Flow Trace**:" in report
         assert "**Proof of Concept**:" in report
-        assert "**Remediation**:" in report
+        assert "**Suggested Fix**:" in report
         assert "**Blast Radius**:" in report
     
     def test_report_empty_findings(self):
@@ -235,26 +260,26 @@ class TestGenerateReport:
         assert "No vulnerabilities found" in report
     
     def test_report_includes_code_snippets(self, sample_findings):
-        """Test that report includes code snippets from data flow trace."""
+        """Test that report includes code snippets from suggested fix."""
         report = generate_report(sample_findings)
         
         # Check that code snippets are included
-        assert "```" in report
-        assert "SELECT * FROM users" in report
+        assert "```python" in report
+        assert "Use parameterized queries" in report
     
     def test_report_includes_file_paths(self, sample_findings):
-        """Test that report includes file paths from data flow trace."""
+        """Test that report includes file paths from location."""
         report = generate_report(sample_findings)
         
         # Check that file paths are included
-        assert "src/app.py:42" in report
-        assert "src/api/users.py:15" in report
+        assert "`src/app.py`" in report
+        assert "`src/api/users.py`" in report
     
     def test_report_severity_emojis(self, sample_findings):
-        """Test that report includes severity emojis."""
+        """Test that report includes severity indicators."""
         report = generate_report(sample_findings)
         
         # Check for severity indicators
         assert "Critical" in report
-        assert "High" in report
-        assert "Medium" in report
+        assert "Warning" in report
+        assert "Suggestion" in report

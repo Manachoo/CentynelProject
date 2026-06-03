@@ -9,14 +9,14 @@ from unittest.mock import Mock, patch
 import pytest
 from langchain_core.language_models import BaseChatModel
 
-from src.agents.orchestrator.graph import (
+from ia_forense.agents.orchestrator.graph import (
     OrchestratorState,
     build_orchestrator_graph,
     compile_orchestrator,
     run_audit,
     _synthesize_node,
 )
-from src.models.schema import AuditFinding, DataFlowTrace
+from ia_forense.models.schema import AuditFinding
 
 
 @pytest.fixture
@@ -53,34 +53,30 @@ def sample_findings():
     """Create sample findings for testing."""
     return [
         AuditFinding(
-            vulnerability_type="SQL Injection",
+            file_path="src/app.py",
+            start_line=42,
+            end_line=43,
+            category="Injection",
             severity="Critical",
-            data_flow_trace=[
-                DataFlowTrace(
-                    file_path="src/app.py",
-                    line_number=42,
-                    code_snippet="query = f'SELECT * FROM users WHERE id = {user_id}'",
-                    description="Unsanitized input to SQL query",
-                )
-            ],
-            logical_poc="SQL injection via user_id parameter",
-            blast_radius=9,
-            remediation="Use parameterized queries",
+            blast_radius="Systemic",
+            issue_title="SQL Injection",
+            data_flow_trace="1. user input",
+            proof_of_concept="SQL injection via user_id parameter",
+            evidence="Unsanitized input to SQL query",
+            suggested_fix="Use parameterized queries",
         ),
         AuditFinding(
-            vulnerability_type="IDOR",
-            severity="High",
-            data_flow_trace=[
-                DataFlowTrace(
-                    file_path="src/api/users.py",
-                    line_number=15,
-                    code_snippet="user = User.objects.get(id=request.data['user_id'])",
-                    description="Direct object reference without ownership check",
-                )
-            ],
-            logical_poc="Access other users' data by changing user_id",
-            blast_radius=8,
-            remediation="Add ownership validation",
+            file_path="src/api/users.py",
+            start_line=15,
+            end_line=16,
+            category="Broken Access Control",
+            severity="Warning",
+            blast_radius="Modular",
+            issue_title="IDOR",
+            data_flow_trace="1. request data",
+            proof_of_concept="Access other users' data by changing user_id",
+            evidence="Direct object reference without ownership check",
+            suggested_fix="Add ownership validation",
         ),
     ]
 
@@ -171,10 +167,10 @@ class TestOrchestratorFanIn:
 
         # Check edges to synthesize
         synthesize_edges = [
-            edge for edge in graph.edges if edge.target == "synthesize"
+            edge for edge in graph.edges if edge[1] == "synthesize"
         ]
 
-        source_nodes = {edge.source for edge in synthesize_edges}
+        source_nodes = {edge[0] for edge in synthesize_edges}
         assert "guardian" in source_nodes
         assert "hunter" in source_nodes
         assert "inquisitor" in source_nodes
@@ -187,10 +183,10 @@ class TestOrchestratorFanIn:
 
         # Check edge from synthesize to END
         end_edges = [
-            edge for edge in graph.edges if edge.target == END
+            edge for edge in graph.edges if edge[1] == END
         ]
 
-        source_nodes = {edge.source for edge in end_edges}
+        source_nodes = {edge[0] for edge in end_edges}
         assert "synthesize" in source_nodes
 
     def test_synthesize_node_generates_report(self, sample_findings):
@@ -266,9 +262,9 @@ class TestOrchestratorStateManagement:
 class TestOrchestratorEndToEnd:
     """End-to-end tests for the orchestrator pipeline."""
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_run_audit_returns_state_with_report(
         self,
         mock_inquisitor,
@@ -291,9 +287,9 @@ class TestOrchestratorEndToEnd:
         assert "# Security Audit Report" in result["report"]
         assert len(result["report"]) > 0
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_run_audit_calls_all_specialists(
         self,
         mock_inquisitor,
@@ -322,9 +318,9 @@ class TestOrchestratorEndToEnd:
             mock_llm, sample_heatmap, sample_code_context
         )
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_run_audit_deduplicates_findings(
         self,
         mock_inquisitor,
@@ -347,9 +343,9 @@ class TestOrchestratorEndToEnd:
         # Report should mention deduplication
         assert "after deduplication from 3 raw" in report
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_run_audit_sorts_by_blast_radius(
         self,
         mock_inquisitor,
@@ -362,22 +358,22 @@ class TestOrchestratorEndToEnd:
     ):
         """Test that run_audit sorts findings by blast_radius descending."""
         # Return findings with different blast radii
-        mock_guardian.return_value = sample_findings[1]  # blast_radius=8
-        mock_hunter.return_value = sample_findings[0]  # blast_radius=9
-        mock_inquisitor.return_value = sample_findings[1]  # blast_radius=8
+        mock_guardian.return_value = sample_findings[1]  # blast_radius=Modular
+        mock_hunter.return_value = sample_findings[0]  # blast_radius=Systemic
+        mock_inquisitor.return_value = sample_findings[1]  # blast_radius=Modular
 
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
         report = result["report"]
 
-        # SQL Injection (blast_radius=9) should appear before IDOR (8)
+        # SQL Injection (Systemic) should appear before IDOR (Modular)
         sqli_pos = report.find("SQL Injection")
         idor_pos = report.find("IDOR")
 
         assert sqli_pos < idor_pos
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_run_audit_collects_findings_in_state(
         self,
         mock_inquisitor,
@@ -399,9 +395,9 @@ class TestOrchestratorEndToEnd:
         assert "findings" in result
         assert len(result["findings"]) == 3
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_run_audit_with_minimal_findings(
         self,
         mock_inquisitor,
@@ -413,19 +409,17 @@ class TestOrchestratorEndToEnd:
     ):
         """Test that run_audit handles minimal valid findings."""
         minimal_finding = AuditFinding(
-            vulnerability_type="Info",
-            severity="Low",
-            data_flow_trace=[
-                DataFlowTrace(
-                    file_path="test.py",
-                    line_number=1,
-                    code_snippet="pass",
-                    description="No issues",
-                )
-            ],
-            logical_poc="N/A",
-            blast_radius=1,
-            remediation="No action needed",
+            file_path="test.py",
+            start_line=1,
+            end_line=2,
+            category="Data Leak",
+            severity="Suggestion",
+            blast_radius="Isolated",
+            issue_title="Info",
+            data_flow_trace=None,
+            proof_of_concept="N/A",
+            evidence="No issues",
+            suggested_fix="No action needed",
         )
 
         mock_guardian.return_value = minimal_finding
@@ -441,9 +435,9 @@ class TestOrchestratorEndToEnd:
 class TestOrchestratorGraphExecution:
     """Tests for graph execution and state transitions."""
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_graph_executes_all_nodes(
         self,
         mock_inquisitor,
@@ -475,9 +469,9 @@ class TestOrchestratorGraphExecution:
         # Verify findings were accumulated
         assert len(final_state["findings"]) == 3
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_graph_state_transitions(
         self,
         mock_inquisitor,
@@ -509,9 +503,9 @@ class TestOrchestratorGraphExecution:
         assert final_state["report"] != ""
         assert "# Security Audit Report" in final_state["report"]
 
-    @patch("src.agents.orchestrator.graph.run_guardian")
-    @patch("src.agents.orchestrator.graph.run_hunter")
-    @patch("src.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
     def test_graph_handles_specialist_failure_gracefully(
         self,
         mock_inquisitor,

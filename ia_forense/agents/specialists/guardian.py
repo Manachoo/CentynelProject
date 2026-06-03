@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from src.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding
 
 GUARDIAN_SYSTEM_PROMPT = """\
 You are Guardián, a specialist security agent focused on trust boundary verification.
@@ -30,12 +30,17 @@ Focus areas:
 For every finding you produce, you MUST:
 1. Provide a verifiable `data_flow_trace` showing the exact path from the \
    untrusted source to the sensitive sink.
-2. Include a `logical_poc` explaining how an attacker could exploit the gap.
-3. Score the `blast_radius` (1-10) based on how many downstream components \
+2. Include a `proof_of_concept` explaining how an attacker could exploit the gap.
+3. Score the `blast_radius` as 'Isolated', 'Modular', or 'Systemic' based on how many downstream components \
    are affected.
 
 If you cannot build a continuous, verifiable data flow trace, DISCARD the \
-finding. Do NOT report speculative or unanchored vulnerabilities.
+finding. Exception: findings with category 'Data Leak' or 'Cryptographic Failure' \
+are EXEMPT from the data_flow_trace requirement — these are static/configuration \
+issues (hardcoded credentials, obsolete algorithms, leaked secrets) that do not \
+involve a dynamic source-to-sink path. All other categories (Injection, Broken \
+Access Control, Race Condition, Trust Boundary) MUST include a verifiable \
+data_flow_trace. Do NOT report speculative or unanchored vulnerabilities.
 """
 
 GUARDIAN_HUMAN_PROMPT = """\
@@ -50,7 +55,7 @@ violations.
 
 Return your findings as a list of AuditFinding objects. Each finding must \
 include a complete data_flow_trace from the untrusted source to the sensitive \
-sink, a logical proof of concept, and a blast_radius score.
+sink, a proof of concept, and a blast_radius score ('Isolated', 'Modular', or 'Systemic').
 """
 
 

@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from src.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding
 
 INQUISITOR_SYSTEM_PROMPT = """\
 You are Inquisidor, a specialist security agent focused on logic, state, \
@@ -35,8 +35,8 @@ Focus areas:
 For every finding you produce, you MUST:
 1. Provide a `data_flow_trace` showing the vulnerable code path, including \
    the missing check or flawed logic sequence.
-2. Include a `logical_poc` describing the attack scenario step by step.
-3. Score the `blast_radius` (1-10) based on how many users or resources \
+2. Include a `proof_of_concept` describing the attack scenario step by step.
+3. Score the `blast_radius` as 'Isolated', 'Modular', or 'Systemic' based on how many users or resources \
    are affected.
 
 If the vulnerability is purely speculative or you cannot demonstrate a \
@@ -55,7 +55,7 @@ and access control vulnerabilities.
 
 Return your findings as a list of AuditFinding objects. Each finding must \
 include a data_flow_trace showing the vulnerable code path, a logical proof \
-of concept describing the attack scenario, and a blast_radius score.
+of concept describing the attack scenario, and a blast_radius score ('Isolated', 'Modular', or 'Systemic').
 """
 
 

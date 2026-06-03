@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ia-forense"
+version = "0.1.0"
+description = "AI-powered automated code security auditing"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = [
+    "pydantic>=2.0",
+    "langgraph>=0.2",
+    "langchain-core>=0.3",
+    "typer>=0.9.0",
+    "rich>=13.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+openai = ["langchain-openai>=0.2"]
+google = ["langchain-google-genai>=2.0"]
+anthropic = ["langchain-anthropic>=0.3"]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+]
+all = [
+    "ia-forense[openai]",
+    "ia-forense[google]",
+    "ia-forense[anthropic]",
+]
+
+[project.scripts]
+ia-forense = "ia_forense.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["ia_forense*"]
+exclude = ["tests*", "_legacy*", "backend*", "GitNexus*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

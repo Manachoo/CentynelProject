@@ -15,11 +15,11 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
-from src.agents.specialists.guardian import run_guardian
-from src.agents.specialists.hunter import run_hunter
-from src.agents.specialists.inquisitor import run_inquisitor
-from src.agents.synthesizer.report import generate_report
-from src.models.schema import AuditFinding
+from ia_forense.agents.specialists.guardian import run_guardian
+from ia_forense.agents.specialists.hunter import run_hunter
+from ia_forense.agents.specialists.inquisitor import run_inquisitor
+from ia_forense.agents.synthesizer.report import generate_report
+from ia_forense.models.schema import AuditFinding
 
 logger = logging.getLogger(__name__)
 
