@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from operator import add
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Callable, Dict, List, Optional
 
 from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END, START, StateGraph
@@ -110,7 +110,10 @@ def _synthesize_node(state: OrchestratorState) -> Dict[str, Any]:
     return {"report": report}
 
 
-def build_orchestrator_graph(llm: BaseChatModel) -> StateGraph:
+def build_orchestrator_graph(
+    llm: BaseChatModel,
+    on_node_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+) -> StateGraph:
     """Build the LangGraph StateGraph for the audit orchestrator.
 
     The graph structure:
@@ -128,19 +131,37 @@ def build_orchestrator_graph(llm: BaseChatModel) -> StateGraph:
     Args:
         llm: Chat model with structured output support, shared across
             all specialist agents.
+        on_node_complete: Optional callback invoked after each node completes.
+            Receives ``(node_name, result_dict)``.  Defaults to ``None``
+            (no callback).
 
     Returns:
         A compiled LangGraph ``CompiledStateGraph`` ready for invocation.
     """
 
+    def _maybe_notify(name: str, result: Dict[str, Any]) -> None:
+        if on_node_complete is not None:
+            on_node_complete(name, result)
+
     def guardian_node(state: OrchestratorState) -> Dict[str, Any]:
-        return _run_guardian_node(state, llm)
+        result = _run_guardian_node(state, llm)
+        _maybe_notify("guardian", result)
+        return result
 
     def hunter_node(state: OrchestratorState) -> Dict[str, Any]:
-        return _run_hunter_node(state, llm)
+        result = _run_hunter_node(state, llm)
+        _maybe_notify("hunter", result)
+        return result
 
     def inquisitor_node(state: OrchestratorState) -> Dict[str, Any]:
-        return _run_inquisitor_node(state, llm)
+        result = _run_inquisitor_node(state, llm)
+        _maybe_notify("inquisitor", result)
+        return result
+
+    def synthesize_node(state: OrchestratorState) -> Dict[str, Any]:
+        result = _synthesize_node(state)
+        _maybe_notify("synthesize", result)
+        return result
 
     workflow = StateGraph(OrchestratorState)
 
@@ -148,7 +169,7 @@ def build_orchestrator_graph(llm: BaseChatModel) -> StateGraph:
     workflow.add_node("guardian", guardian_node)
     workflow.add_node("hunter", hunter_node)
     workflow.add_node("inquisitor", inquisitor_node)
-    workflow.add_node("synthesize", _synthesize_node)
+    workflow.add_node("synthesize", synthesize_node)
 
     # Fan-out: START -> all three specialists in parallel
     workflow.add_edge(START, "guardian")
@@ -166,16 +187,20 @@ def build_orchestrator_graph(llm: BaseChatModel) -> StateGraph:
     return workflow
 
 
-def compile_orchestrator(llm: BaseChatModel) -> Any:
+def compile_orchestrator(
+    llm: BaseChatModel,
+    on_node_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+) -> Any:
     """Build and compile the orchestrator graph.
 
     Args:
         llm: Chat model with structured output support.
+        on_node_complete: Optional callback invoked after each node completes.
 
     Returns:
         A compiled LangGraph graph ready for ``.invoke()``.
     """
-    workflow = build_orchestrator_graph(llm)
+    workflow = build_orchestrator_graph(llm, on_node_complete=on_node_complete)
     return workflow.compile()
 
 
@@ -183,6 +208,7 @@ def run_audit(
     llm: BaseChatModel,
     heatmap: Dict[str, Any],
     code_context: str,
+    on_node_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """Run the full audit orchestrator pipeline.
 
@@ -193,11 +219,13 @@ def run_audit(
         llm: Chat model with structured output support.
         heatmap: SAST heat map from the ingestion pipeline.
         code_context: Source code context to analyze.
+        on_node_complete: Optional callback invoked after each node completes.
+            Receives ``(node_name, result_dict)``.  Defaults to ``None``.
 
     Returns:
         Final state dict containing ``findings`` and ``report``.
     """
-    app = compile_orchestrator(llm)
+    app = compile_orchestrator(llm, on_node_complete=on_node_complete)
     return app.invoke({
         "heatmap": heatmap,
         "code_context": code_context,

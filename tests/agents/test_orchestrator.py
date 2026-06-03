@@ -533,3 +533,160 @@ class TestOrchestratorGraphExecution:
         # Guardian and Inquisitor findings should still be present
         assert len(final_state["findings"]) == 2
         assert final_state["report"] != ""
+
+
+class TestOnNodeCompleteCallback:
+    """Tests for the optional on_node_complete progress callback."""
+
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    def test_callback_called_for_each_node(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Callback should fire once per node (guardian, hunter, inquisitor, synthesize)."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        callback = Mock()
+        run_audit(
+            mock_llm, sample_heatmap, sample_code_context,
+            on_node_complete=callback,
+        )
+
+        # 3 specialists + 1 synthesize = 4 calls
+        assert callback.call_count == 4
+
+        called_nodes = {call.args[0] for call in callback.call_args_list}
+        assert called_nodes == {"guardian", "hunter", "inquisitor", "synthesize"}
+
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    def test_callback_receives_result_dict(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Each callback invocation should receive (node_name, result_dict)."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        callback = Mock()
+        run_audit(
+            mock_llm, sample_heatmap, sample_code_context,
+            on_node_complete=callback,
+        )
+
+        for call in callback.call_args_list:
+            node_name, result = call.args
+            assert isinstance(node_name, str)
+            assert isinstance(result, dict)
+
+        # Check synthesize callback has 'report' key
+        synthesize_calls = [c for c in callback.call_args_list if c.args[0] == "synthesize"]
+        assert len(synthesize_calls) == 1
+        assert "report" in synthesize_calls[0].args[1]
+
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    def test_no_callback_by_default(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Without on_node_complete, run_audit should work normally (backward compat)."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        # No callback — must not raise
+        result = run_audit(mock_llm, sample_heatmap, sample_code_context)
+        assert "report" in result
+
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    def test_none_callback_same_as_default(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Explicitly passing None should behave the same as omitting the parameter."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.return_value = sample_findings[1]
+        mock_inquisitor.return_value = sample_findings[0]
+
+        result = run_audit(
+            mock_llm, sample_heatmap, sample_code_context,
+            on_node_complete=None,
+        )
+        assert "report" in result
+        assert len(result["findings"]) == 3
+
+    def test_build_orchestrator_graph_accepts_callback(self, mock_llm):
+        """build_orchestrator_graph should accept on_node_complete parameter."""
+        callback = Mock()
+        graph = build_orchestrator_graph(mock_llm, on_node_complete=callback)
+        assert graph is not None
+
+    def test_compile_orchestrator_accepts_callback(self, mock_llm):
+        """compile_orchestrator should accept on_node_complete parameter."""
+        callback = Mock()
+        compiled = compile_orchestrator(mock_llm, on_node_complete=callback)
+        assert compiled is not None
+
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    def test_callback_called_even_on_specialist_failure(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Callback should fire even when a specialist fails (it returns empty findings)."""
+        mock_guardian.return_value = sample_findings[0]
+        mock_hunter.side_effect = RuntimeError("LLM error")
+        mock_inquisitor.return_value = sample_findings[1]
+
+        callback = Mock()
+        run_audit(
+            mock_llm, sample_heatmap, sample_code_context,
+            on_node_complete=callback,
+        )
+
+        # All 4 nodes still execute (hunter returns empty findings on failure)
+        assert callback.call_count == 4
+        hunter_calls = [c for c in callback.call_args_list if c.args[0] == "hunter"]
+        assert len(hunter_calls) == 1
+        assert hunter_calls[0].args[1] == {"findings": []}
