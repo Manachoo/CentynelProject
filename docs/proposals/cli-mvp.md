@@ -6,7 +6,7 @@
 
 ## Intent
 
-Wire the existing V2 pipeline (67 tests, 3 specialist agents, SAST ingestion) into a standalone CLI so users can run security audits locally. This is Phase 1 of a 3-phase roadmap toward a SaaS platform.
+Wire the existing V2 pipeline (143 tests, 3 specialist agents, SAST ingestion) into a standalone CLI so users can run security audits locally. This is Phase 1 of a 3-phase roadmap toward a SaaS platform.
 
 ## Scope
 
@@ -53,7 +53,7 @@ Each layer is independently replaceable for SaaS migration.
    - Reads from: CLI flags > env vars > `.env` > defaults
    - Validates API keys for selected provider
 
-3. **`ia_forense/llm_factory.py`** — Multi-provider LLM creation
+3. **`ia_forense/llm/factory.py`** — Multi-provider LLM creation
    - Function: `create_llm(provider, model, api_key)`
    - Lazy imports: only imports the provider SDK when needed
    - Defaults: OpenAI→gpt-4o, Google→gemini-2.5-pro, Anthropic→claude-sonnet
@@ -195,7 +195,7 @@ The layered architecture supports seamless migration:
 - [ ] User can run `ia-forense audit <url>` and get a report
 - [ ] Progress is visible during execution
 - [ ] Output is readable (Markdown) and actionable
-- [ ] All 67 existing tests still pass
+- [ ] All 143 existing tests still pass
 - [ ] No breaking changes to existing pipeline code
 
 ## Next Steps

@@ -5,6 +5,11 @@ An AI-powered DevSecOps platform that performs comprehensive security audits on 
 ## Quick Start
 
 ```bash
+# Install in development mode
+pip install -e .
+# Or with uv
+uv sync
+
 # Install with your preferred LLM provider
 pip install ia-forense[google]   # for Gemini
 # or
@@ -47,7 +52,8 @@ idea/
 ├── ia_forense/                    # Core package (future)
 │   ├── cli.py                     # CLI entry point (Typer)
 │   ├── config.py                  # Configuration (Pydantic BaseSettings)
-│   ├── llm_factory.py             # Multi-provider LLM creation
+│   ├── llm/                       # Multi-provider LLM creation
+│   │   └── factory.py             # LLM factory with lazy imports
 │   ├── code_context.py            # Code context generator
 │   ├── output.py                  # Output writer (stdout/file)
 │   ├── models/                    # Pydantic schemas
@@ -59,7 +65,7 @@ idea/
 │       ├── orchestrator/          # LangGraph fan-out/fan-in
 │       └── synthesizer/           # Report generation
 │
-├── tests/                         # Test suite (67 tests)
+├── tests/                         # Test suite (143 tests)
 ├── backend/                       # Django backend (legacy, for SaaS phase)
 ├── cli/                           # V1 HTTP client (legacy)
 ├── motor-ia/                      # Old prototype (legacy)
@@ -72,12 +78,12 @@ idea/
 - **V2 Pipeline**: Fully implemented with 3 specialist agents (Guardian, Hunter, Inquisitor)
 - **SAST Integration**: Semgrep, Gitleaks, Trivy with graceful degradation
 - **Schema**: Pydantic `AuditFinding` with anti-hallucination validators
-- **Tests**: 67 tests passing (100% spec compliance)
+- **Tests**: 143 tests passing (100% spec compliance)
 - **Documentation**: Architecture decisions and proposals documented
+- **CLI MVP**: Standalone CLI for local audits (see [proposal](docs/proposals/cli-mvp.md))
+- **Code Restructuring**: Moved from `src/` to `ia_forense/` package
 
 ### In Progress
-- **CLI MVP**: Building standalone CLI for local audits (see [proposal](docs/proposals/cli-mvp.md))
-- **Code Restructuring**: Moving from `src/` to `ia_forense/` package
 
 ### Planned
 - **SaaS Platform**: Web interface with Supabase backend (see [RFC-001](docs/architecture/rfc-001-supabase-migration.md))
@@ -90,7 +96,7 @@ idea/
 - **CLI Framework**: Typer + Rich
 - **Configuration**: Pydantic BaseSettings
 - **SAST Tools**: Semgrep, Gitleaks, Trivy
-- **Testing**: pytest (67 tests)
+- **Testing**: pytest (143 tests)
 - **Future**: Supabase (PostgreSQL, Realtime, Auth)
 
 ## Contributing
