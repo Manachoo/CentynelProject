@@ -1,0 +1,57 @@
+"""Factory for creating LangChain chat model instances by provider."""
+
+import importlib
+
+from langchain_core.language_models.chat_models import BaseChatModel
+
+from ia_forense.config import AuditConfig
+
+PROVIDER_MAP: dict[str, dict[str, str]] = {
+    "openai": {
+        "module": "langchain_openai",
+        "class": "ChatOpenAI",
+        "default_model": "gpt-4o",
+    },
+    "google": {
+        "module": "langchain_google_genai",
+        "class": "ChatGoogleGenerativeAI",
+        "default_model": "gemini-2.5-pro",
+    },
+    "anthropic": {
+        "module": "langchain_anthropic",
+        "class": "ChatAnthropic",
+        "default_model": "claude-sonnet-4-20250514",
+    },
+}
+
+
+def create_llm(config: AuditConfig) -> BaseChatModel:
+    """Create a LangChain chat model for the given provider configuration.
+
+    Uses lazy imports so that only the selected provider package needs to be
+    installed.  Falls back to the provider's default model when
+    ``config.model`` is ``None``.
+
+    Raises:
+        ValueError: If the provider is not recognised.
+        ImportError: If the provider's LangChain package is not installed.
+    """
+    if config.provider not in PROVIDER_MAP:
+        raise ValueError(
+            f"Unknown provider '{config.provider}'. "
+            f"Supported providers: {', '.join(PROVIDER_MAP)}"
+        )
+
+    info = PROVIDER_MAP[config.provider]
+    model_name = config.model or info["default_model"]
+
+    try:
+        mod = importlib.import_module(info["module"])
+    except ImportError:
+        raise ImportError(
+            f"Provider package '{info['module']}' is not installed. "
+            f"Install it with: pip install ia-forense[{config.provider}]"
+        )
+
+    chat_class = getattr(mod, info["class"])
+    return chat_class(model=model_name, api_key=config.api_key)
