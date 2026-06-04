@@ -87,6 +87,11 @@ def audit(
         "--format",
         help="Output format: 'markdown' (default) for human-readable, 'json' for machine-readable stdout.",
     ),
+    use_docker: bool = typer.Option(
+        False,
+        "--docker",
+        help="Run the audit inside an ephemeral Docker container (requires Docker Engine).",
+    ),
 ) -> None:
     """Run a security audit on a GitHub repository.
 
@@ -128,7 +133,72 @@ def audit(
         )
         raise typer.Exit(code=1)
 
-    # --- 5. Create LLM ---
+    # --- 5. Docker mode (opt-in) ---
+    if use_docker:
+        try:
+            import docker  # noqa: F401 — verify SDK installed
+        except ImportError:
+            console.print(
+                "[red]Error:[/red] Docker SDK is not installed. "
+                "Install it with: pip install ia-forense[docker]"
+            )
+            raise typer.Exit(code=1)
+
+        from ia_forense.docker_runner import (
+            DockerAuditRunner,
+            DockerRunnerError,
+        )
+
+        runner = DockerAuditRunner(
+            image=config.docker_image,
+            mem_limit=config.docker_mem_limit,
+            timeout=config.docker_timeout,
+            cpu_period=config.docker_cpu_period,
+            cpu_quota=config.docker_cpu_quota,
+        )
+
+        if not runner.is_available():
+            console.print(
+                "[red]Error:[/red] Docker daemon is not running or not accessible. "
+                "Start Docker Engine and try again."
+            )
+            raise typer.Exit(code=1)
+
+        if not quiet:
+            console.print(f"[bold]IA Forense[/bold] — Auditing {github_url} (Docker mode)")
+            console.print(f"  Image: {config.docker_image}")
+
+        try:
+            result = runner.run(github_url, config)
+        except DockerRunnerError as exc:
+            if format == "json":
+                import json as _json
+                print(_json.dumps(
+                    {"status": "failed", "error": str(exc), "exit_code": 1},
+                    indent=2,
+                ))
+            else:
+                console.print(f"[red]Error:[/red] {exc}")
+            raise typer.Exit(code=1)
+
+        # Render result from container.
+        report = result.get("report", "")
+        findings_raw = result.get("findings", [])
+        tools_executed = result.get("tools_executed", [])
+
+        if format == "json":
+            import json as _json
+            print(_json.dumps(result, indent=2))
+        else:
+            if not report:
+                console.print("[yellow]⚠[/yellow] Audit produced no report content.")
+                raise typer.Exit(code=1)
+            output_path = Path(config.output) if config.output else None
+            write_report(report, output_path)
+
+        return
+
+    # --- 6. Create LLM ---
     if not quiet:
         console.print(f"[bold]IA Forense[/bold] — Auditing {github_url}")
         console.print(f"  Provider: {config.provider}" + (f" / Model: {config.model}" if config.model else ""))
@@ -139,13 +209,13 @@ def audit(
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1)
 
-    # --- 6. Clone repository + run pipeline ---
+    # --- 7. Clone repository + run pipeline ---
     try:
         with IngestionPipeline(github_url) as pipeline:
             if not quiet:
                 console.print("  [cyan]⏳[/cyan] Cloning repository...")
 
-            # --- 7. Generate SAST heatmap ---
+            # --- 8. Generate SAST heatmap ---
             if not quiet:
                 console.print("  [cyan]⏳[/cyan] Running SAST tools...")
 
@@ -158,7 +228,7 @@ def audit(
                 else:
                     console.print("  [yellow]⚠[/yellow] No SAST tools available on PATH")
 
-            # --- 8. Extract code context ---
+            # --- 9. Extract code context ---
             if not quiet:
                 console.print("  [cyan]⏳[/cyan] Extracting code context...")
 
@@ -170,7 +240,7 @@ def audit(
             if verbose:
                 _logger.debug("Code context: %d chars", len(code_context))
 
-            # --- 9. Run audit with progress callback ---
+            # --- 10. Run audit with progress callback ---
             if not quiet:
                 console.print("  [cyan]⏳[/cyan] Analyzing with Guardian, Hunter, Inquisitor...")
 
@@ -185,7 +255,7 @@ def audit(
                 on_node_complete=on_complete,
             )
 
-            # --- 10. Write report ---
+            # --- 11. Write report ---
             report = result.get("report", "")
             findings = result.get("findings", [])
             tools_executed = heatmap.get("tools_executed", [])
