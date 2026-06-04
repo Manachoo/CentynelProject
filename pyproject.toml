@@ -23,6 +23,7 @@ dependencies = [
 openai = ["langchain-openai>=0.2"]
 google = ["langchain-google-genai>=2.0"]
 anthropic = ["langchain-anthropic>=0.3"]
+docker = ["docker>=7.0"]
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
@@ -31,6 +32,7 @@ all = [
     "ia-forense[openai]",
     "ia-forense[google]",
     "ia-forense[anthropic]",
+    "ia-forense[docker]",
 ]
 
 [project.scripts]

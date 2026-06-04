@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -72,7 +73,7 @@ class TestMissingApiKey:
     """Test that missing API key produces a clear error."""
 
     def test_missing_api_key_exits_1(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.delenv("IA_API_KEY", raising=False)
+        monkeypatch.setenv("IA_API_KEY", "")
         monkeypatch.delenv("IA_PROVIDER", raising=False)
         monkeypatch.delenv("IA_MODEL", raising=False)
         monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
@@ -276,6 +277,11 @@ class TestJsonFormatFlag:
         monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
         monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
         monkeypatch.delenv("IA_OUTPUT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_IMAGE", raising=False)
+        monkeypatch.delenv("IA_DOCKER_MEM_LIMIT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_CPU_PERIOD", raising=False)
+        monkeypatch.delenv("IA_DOCKER_CPU_QUOTA", raising=False)
 
         from ia_forense.models.schema import AuditFinding
 
@@ -369,3 +375,190 @@ class TestJsonFormatFlag:
         assert result.exit_code == 0
         # Default format is markdown — write_report should be called.
         _mock_deps["write"].assert_called_once()
+
+
+class TestDockerFlag:
+    """Test --docker flag delegates to DockerAuditRunner."""
+
+    @staticmethod
+    def _clean_env(monkeypatch: pytest.MonkeyPatch):
+        for key in (
+            "IA_PROVIDER", "IA_MODEL",
+            "IA_SAST_TIMEOUT", "IA_TOKEN_BUDGET", "IA_OUTPUT",
+            "IA_DOCKER_IMAGE", "IA_DOCKER_MEM_LIMIT", "IA_DOCKER_TIMEOUT",
+            "IA_DOCKER_CPU_PERIOD", "IA_DOCKER_CPU_QUOTA",
+        ):
+            monkeypatch.delenv(key, raising=False)
+
+    def test_docker_flag_delegates_to_runner(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+
+        mock_result = {
+            "status": "completed",
+            "report": "# Docker Report",
+            "findings": [],
+            "tools_executed": ["semgrep"],
+        }
+
+        import sys
+        import types
+        mock_docker_mod = types.ModuleType("docker")
+
+        with (
+            patch.dict(sys.modules, {"docker": mock_docker_mod}),
+            patch("ia_forense.docker_runner.DockerAuditRunner") as MockRunner,
+            patch("ia_forense.cli.write_report") as mock_write,
+        ):
+            mock_instance = MagicMock()
+            mock_instance.is_available.return_value = True
+            mock_instance.run.return_value = mock_result
+            MockRunner.return_value = mock_instance
+
+            result = runner.invoke(app, [
+                "audit", "https://github.com/user/repo", "--docker",
+            ])
+
+        assert result.exit_code == 0
+        mock_instance.run.assert_called_once()
+        mock_write.assert_called_once()
+
+    def test_docker_flag_json_format(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+
+        mock_result = {
+            "status": "completed",
+            "report": "# Report",
+            "findings": [],
+            "tools_executed": [],
+        }
+
+        import sys
+        import types
+        mock_docker_mod = types.ModuleType("docker")
+
+        with (
+            patch.dict(sys.modules, {"docker": mock_docker_mod}),
+            patch("ia_forense.docker_runner.DockerAuditRunner") as MockRunner,
+        ):
+            mock_instance = MagicMock()
+            mock_instance.is_available.return_value = True
+            mock_instance.run.return_value = mock_result
+            MockRunner.return_value = mock_instance
+
+            result = runner.invoke(app, [
+                "audit", "https://github.com/user/repo", "--docker", "--format", "json", "--quiet",
+            ])
+
+        assert result.exit_code == 0
+        parsed = json.loads(result.output)
+        assert parsed["status"] == "completed"
+
+    def test_docker_sdk_not_installed_exits_1(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+
+        # Remove docker from sys.modules and block its import.
+        import sys
+        saved = sys.modules.pop("docker", None)
+        orig_import = __builtins__.__import__ if hasattr(__builtins__, '__import__') else __import__
+
+        def _block_docker(name, *args, **kwargs):
+            if name == "docker" or name.startswith("docker."):
+                raise ImportError(f"No module named '{name}'")
+            return orig_import(name, *args, **kwargs)
+
+        with patch("builtins.__import__", side_effect=_block_docker):
+            result = runner.invoke(app, [
+                "audit", "https://github.com/user/repo", "--docker",
+            ])
+
+        if saved is not None:
+            sys.modules["docker"] = saved
+
+        assert result.exit_code == 1
+        # Rich may wrap long lines; normalize whitespace for assertion.
+        normalized = " ".join(result.output.split())
+        assert "pip install ia-forense[docker]" in normalized
+
+    def test_docker_daemon_unavailable_exits_1(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+
+        import sys
+        import types
+        mock_docker_mod = types.ModuleType("docker")
+
+        with (
+            patch.dict(sys.modules, {"docker": mock_docker_mod}),
+            patch("ia_forense.docker_runner.DockerAuditRunner") as MockRunner,
+        ):
+            mock_instance = MagicMock()
+            mock_instance.is_available.return_value = False
+            MockRunner.return_value = mock_instance
+
+            result = runner.invoke(app, [
+                "audit", "https://github.com/user/repo", "--docker",
+            ])
+
+        assert result.exit_code == 1
+        assert "not running" in result.output.lower() or "not accessible" in result.output.lower()
+
+    def test_docker_runner_error_exits_1(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+
+        from ia_forense.docker_runner import DockerImageNotFoundError
+
+        import sys
+        import types
+        mock_docker_mod = types.ModuleType("docker")
+
+        with (
+            patch.dict(sys.modules, {"docker": mock_docker_mod}),
+            patch("ia_forense.docker_runner.DockerAuditRunner") as MockRunner,
+        ):
+            mock_instance = MagicMock()
+            mock_instance.is_available.return_value = True
+            mock_instance.run.side_effect = DockerImageNotFoundError(
+                "Image 'ia-forense:latest' not found. Build with: docker build ..."
+            )
+            MockRunner.return_value = mock_instance
+
+            result = runner.invoke(app, [
+                "audit", "https://github.com/user/repo", "--docker",
+            ])
+
+        assert result.exit_code == 1
+        assert "not found" in result.output.lower() or "error" in result.output.lower()
+
+    def test_docker_flag_skips_host_pipeline(self, monkeypatch: pytest.MonkeyPatch):
+        """When --docker is used, the host pipeline (IngestionPipeline) must NOT run."""
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+
+        mock_result = {"status": "completed", "report": "# Report", "findings": [], "tools_executed": []}
+
+        import sys
+        import types
+        mock_docker_mod = types.ModuleType("docker")
+
+        with (
+            patch.dict(sys.modules, {"docker": mock_docker_mod}),
+            patch("ia_forense.docker_runner.DockerAuditRunner") as MockRunner,
+            patch("ia_forense.cli.IngestionPipeline") as MockPipeline,
+            patch("ia_forense.cli.create_llm") as mock_llm,
+        ):
+            mock_instance = MagicMock()
+            mock_instance.is_available.return_value = True
+            mock_instance.run.return_value = mock_result
+            MockRunner.return_value = mock_instance
+
+            result = runner.invoke(app, [
+                "audit", "https://github.com/user/repo", "--docker",
+            ])
+
+        assert result.exit_code == 0
+        MockPipeline.assert_not_called()
+        mock_llm.assert_not_called()

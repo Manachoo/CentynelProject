@@ -24,3 +24,10 @@ class AuditConfig(BaseSettings):
     sast_timeout: int = 60
     token_budget: int = 8000
     output: Optional[str] = None
+
+    # Docker runner settings
+    docker_image: str = "ia-forense:latest"
+    docker_mem_limit: str = "2g"
+    docker_timeout: int = 600
+    docker_cpu_period: int = 100_000
+    docker_cpu_quota: int = 200_000
