@@ -19,7 +19,7 @@ class TestDefaults:
         monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
         monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
         monkeypatch.delenv("IA_OUTPUT", raising=False)
-        config = AuditConfig()
+        config = AuditConfig(_env_file=None)
         assert config.provider == "openai"
 
     def test_default_sast_timeout(self, monkeypatch: pytest.MonkeyPatch):
@@ -128,6 +128,87 @@ class TestDotEnvFile:
         assert config.api_key == "file-key"
 
 
+class TestDockerDefaults:
+    """Verify Docker-related field defaults."""
+
+    def _clean_env(self, monkeypatch: pytest.MonkeyPatch):
+        for key in (
+            "IA_PROVIDER", "IA_API_KEY", "IA_MODEL",
+            "IA_SAST_TIMEOUT", "IA_TOKEN_BUDGET", "IA_OUTPUT",
+            "IA_DOCKER_IMAGE", "IA_DOCKER_MEM_LIMIT", "IA_DOCKER_TIMEOUT",
+            "IA_DOCKER_CPU_PERIOD", "IA_DOCKER_CPU_QUOTA",
+        ):
+            monkeypatch.delenv(key, raising=False)
+
+    def test_default_docker_image(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        config = AuditConfig()
+        assert config.docker_image == "ia-forense:latest"
+
+    def test_default_docker_mem_limit(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        config = AuditConfig()
+        assert config.docker_mem_limit == "2g"
+
+    def test_default_docker_timeout(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        config = AuditConfig()
+        assert config.docker_timeout == 600
+
+    def test_default_docker_cpu_period(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        config = AuditConfig()
+        assert config.docker_cpu_period == 100_000
+
+    def test_default_docker_cpu_quota(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        config = AuditConfig()
+        assert config.docker_cpu_quota == 200_000
+
+
+class TestDockerEnvOverrides:
+    """Verify IA_DOCKER_* env vars override Docker defaults."""
+
+    def _clean_env(self, monkeypatch: pytest.MonkeyPatch):
+        for key in (
+            "IA_PROVIDER", "IA_API_KEY", "IA_MODEL",
+            "IA_SAST_TIMEOUT", "IA_TOKEN_BUDGET", "IA_OUTPUT",
+            "IA_DOCKER_IMAGE", "IA_DOCKER_MEM_LIMIT", "IA_DOCKER_TIMEOUT",
+            "IA_DOCKER_CPU_PERIOD", "IA_DOCKER_CPU_QUOTA",
+        ):
+            monkeypatch.delenv(key, raising=False)
+
+    def test_docker_image_override(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_DOCKER_IMAGE", "my-registry/ia-forense:v2")
+        config = AuditConfig()
+        assert config.docker_image == "my-registry/ia-forense:v2"
+
+    def test_docker_mem_limit_override(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_DOCKER_MEM_LIMIT", "4g")
+        config = AuditConfig()
+        assert config.docker_mem_limit == "4g"
+
+    def test_docker_timeout_override(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_DOCKER_TIMEOUT", "900")
+        config = AuditConfig()
+        assert config.docker_timeout == 900
+
+    def test_docker_cpu_period_override(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_DOCKER_CPU_PERIOD", "50000")
+        config = AuditConfig()
+        assert config.docker_cpu_period == 50_000
+
+    def test_docker_cpu_quota_override(self, monkeypatch: pytest.MonkeyPatch):
+        self._clean_env(monkeypatch)
+        monkeypatch.setenv("IA_DOCKER_CPU_QUOTA", "400000")
+        config = AuditConfig()
+        assert config.docker_cpu_quota == 400_000
+
+
 class TestValidation:
     """Verify Pydantic validation behaviour."""
 
@@ -138,6 +219,11 @@ class TestValidation:
         monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
         monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
         monkeypatch.delenv("IA_OUTPUT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_IMAGE", raising=False)
+        monkeypatch.delenv("IA_DOCKER_MEM_LIMIT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_CPU_PERIOD", raising=False)
+        monkeypatch.delenv("IA_DOCKER_CPU_QUOTA", raising=False)
         with pytest.raises(ValidationError):
             AuditConfig()
 
@@ -147,6 +233,11 @@ class TestValidation:
         monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
         monkeypatch.delenv("IA_OUTPUT", raising=False)
         monkeypatch.delenv("IA_API_KEY", raising=False)
+        monkeypatch.delenv("IA_DOCKER_IMAGE", raising=False)
+        monkeypatch.delenv("IA_DOCKER_MEM_LIMIT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_CPU_PERIOD", raising=False)
+        monkeypatch.delenv("IA_DOCKER_CPU_QUOTA", raising=False)
         for provider in ("openai", "google", "anthropic"):
             monkeypatch.setenv("IA_PROVIDER", provider)
             config = AuditConfig()
