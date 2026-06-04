@@ -21,16 +21,26 @@ services:
     depends_on:
       - redis
 
+  ia-forense:
+    build:
+      context: .
+      dockerfile: ia_forense/Dockerfile
+    image: ia-forense:latest
+
   worker:
     build:
       context: ./backend
       dockerfile: Dockerfile
     volumes:
       - ./backend:/app
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - DEBUG=1
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - IA_API_KEY=${IA_API_KEY}
+      - IA_PROVIDER=${IA_PROVIDER:-openai}
+      - IA_MODEL=${IA_MODEL:-}
     command: celery -A core worker -l info
     depends_on:
       - redis

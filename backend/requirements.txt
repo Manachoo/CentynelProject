@@ -3,3 +3,4 @@ djangorestframework
 celery
 redis
 requests
+docker>=7.0
