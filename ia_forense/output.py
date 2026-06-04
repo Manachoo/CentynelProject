@@ -1,14 +1,18 @@
 """Output writer for the security audit report.
 
 Supports writing to stdout (with TTY-aware Rich markdown rendering) or to a
-file on disk.
+file on disk. Also supports JSON output for machine-readable consumption.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    from ia_forense.models.schema import AuditFinding
 
 
 def write_report(report: str, output_path: Optional[Path] = None) -> None:
@@ -57,3 +61,42 @@ def _render_rich_markdown(content: str) -> None:
         # Fallback: just print raw markdown.
         sys.stdout.write(content)
         sys.stdout.write("\n")
+
+
+def write_json_report(
+    findings: list[AuditFinding],
+    report: str,
+    tools_executed: list[str],
+    exit_code: int,
+    repository: str = "",
+) -> None:
+    """Serialize audit results as JSON to stdout.
+
+    The JSON document conforms to the spec contract: ``status``,
+    ``repository``, ``findings``, ``report``, ``tools_executed``, and
+    ``exit_code`` keys.
+
+    All progress/diagnostic output goes to stderr — stdout is reserved
+    exclusively for the JSON payload.
+
+    Args:
+        findings: List of ``AuditFinding`` instances (may be empty).
+        report: Markdown report content.
+        tools_executed: Names of SAST tools that ran successfully.
+        exit_code: Process exit code (0 = success, non-zero = failure).
+        repository: GitHub repository URL that was audited.
+    """
+    status = "completed" if exit_code == 0 else "failed"
+
+    payload: dict[str, Any] = {
+        "status": status,
+        "repository": repository,
+        "findings": [f.model_dump() for f in findings],
+        "report": report,
+        "tools_executed": tools_executed,
+        "exit_code": exit_code,
+    }
+
+    json.dump(payload, sys.stdout, indent=2, default=str)
+    sys.stdout.write("\n")
+    sys.stdout.flush()
