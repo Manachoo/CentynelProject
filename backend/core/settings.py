@@ -133,3 +133,10 @@ import os
 # Celery Configuration
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0')
 CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
+
+# IA Forense configuration (passed to audit containers as environment variables)
+IA_API_KEY = os.environ.get('IA_API_KEY', '')
+IA_PROVIDER = os.environ.get('IA_PROVIDER', 'openai')
+IA_MODEL = os.environ.get('IA_MODEL', '')
+IA_SAST_TIMEOUT = int(os.environ.get('IA_SAST_TIMEOUT', '60'))
+IA_CONTAINER_TIMEOUT = int(os.environ.get('IA_CONTAINER_TIMEOUT', '600'))

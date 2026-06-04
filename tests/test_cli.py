@@ -264,3 +264,108 @@ class TestAuditCommand:
         result = runner.invoke(app, ["audit", "https://github.com/user/repo"])
         assert result.exit_code == 1
         assert "no report" in result.output.lower() or "⚠" in result.output
+
+
+class TestJsonFormatFlag:
+    """Test --format json produces valid JSON on stdout."""
+
+    def test_format_json_outputs_valid_json(self, monkeypatch: pytest.MonkeyPatch, _mock_deps):
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+        monkeypatch.delenv("IA_PROVIDER", raising=False)
+        monkeypatch.delenv("IA_MODEL", raising=False)
+        monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
+        monkeypatch.delenv("IA_OUTPUT", raising=False)
+
+        from ia_forense.models.schema import AuditFinding
+
+        finding = AuditFinding(
+            file_path="src/auth.py",
+            start_line=42,
+            end_line=48,
+            category="Injection",
+            severity="Critical",
+            blast_radius="Systemic",
+            issue_title="SQL injection",
+            data_flow_trace="user_input -> raw_sql",
+            proof_of_concept="Crafted input",
+            evidence="Raw SQL concatenation",
+            suggested_fix="Use parameterized queries",
+        )
+        _mock_deps["run_audit"].return_value = {
+            "report": "# Security Report",
+            "findings": [finding],
+        }
+
+        result = runner.invoke(app, [
+            "audit", "https://github.com/user/repo", "--format", "json", "--quiet",
+        ])
+        assert result.exit_code == 0
+
+        import json
+        # The CliRunner captures output; parse it as JSON.
+        parsed = json.loads(result.output)
+        assert parsed["status"] == "completed"
+        assert "findings" in parsed
+        assert "report" in parsed
+        assert "tools_executed" in parsed
+
+    def test_format_json_with_no_findings(self, monkeypatch: pytest.MonkeyPatch, _mock_deps):
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+        monkeypatch.delenv("IA_PROVIDER", raising=False)
+        monkeypatch.delenv("IA_MODEL", raising=False)
+        monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
+        monkeypatch.delenv("IA_OUTPUT", raising=False)
+
+        _mock_deps["run_audit"].return_value = {
+            "report": "# Clean Report",
+            "findings": [],
+        }
+
+        result = runner.invoke(app, [
+            "audit", "https://github.com/user/repo", "--format", "json", "--quiet",
+        ])
+        assert result.exit_code == 0
+
+        import json
+        parsed = json.loads(result.output)
+        assert parsed["findings"] == []
+        assert parsed["status"] == "completed"
+
+    def test_format_json_error_outputs_json(self, monkeypatch: pytest.MonkeyPatch, _mock_deps):
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+        monkeypatch.delenv("IA_PROVIDER", raising=False)
+        monkeypatch.delenv("IA_MODEL", raising=False)
+        monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
+        monkeypatch.delenv("IA_OUTPUT", raising=False)
+
+        _mock_deps["pipeline_cls"].return_value.__enter__.side_effect = RuntimeError(
+            "Failed to clone repository"
+        )
+
+        # Use --quiet to suppress progress output so stdout is clean JSON.
+        result = runner.invoke(app, [
+            "audit", "https://github.com/user/nonexistent", "--format", "json", "--quiet",
+        ])
+        assert result.exit_code == 1
+
+        import json
+        parsed = json.loads(result.output)
+        assert parsed["status"] == "failed"
+        assert "error" in parsed
+        assert parsed["exit_code"] == 1
+
+    def test_format_default_is_markdown(self, monkeypatch: pytest.MonkeyPatch, _mock_deps):
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+        monkeypatch.delenv("IA_PROVIDER", raising=False)
+        monkeypatch.delenv("IA_MODEL", raising=False)
+        monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
+        monkeypatch.delenv("IA_OUTPUT", raising=False)
+
+        result = runner.invoke(app, ["audit", "https://github.com/user/repo"])
+        assert result.exit_code == 0
+        # Default format is markdown — write_report should be called.
+        _mock_deps["write"].assert_called_once()

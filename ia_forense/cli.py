@@ -13,7 +13,7 @@ from rich.console import Console
 from ia_forense.code_context import extract_code_context
 from ia_forense.config import AuditConfig
 from ia_forense.llm.factory import create_llm
-from ia_forense.output import write_report
+from ia_forense.output import write_json_report, write_report
 from ia_forense.pipeline.ingest import IngestionPipeline
 
 app = typer.Typer(
@@ -81,6 +81,11 @@ def audit(
         False,
         "--quiet",
         help="Suppress all progress output.",
+    ),
+    format: Literal["markdown", "json"] = typer.Option(
+        "markdown",
+        "--format",
+        help="Output format: 'markdown' (default) for human-readable, 'json' for machine-readable stdout.",
     ),
 ) -> None:
     """Run a security audit on a GitHub repository.
@@ -182,20 +187,46 @@ def audit(
 
             # --- 10. Write report ---
             report = result.get("report", "")
-            if not report:
-                console.print("[yellow]⚠[/yellow] Audit produced no report content.")
-                raise typer.Exit(code=1)
+            findings = result.get("findings", [])
+            tools_executed = heatmap.get("tools_executed", [])
 
-            output_path = Path(config.output) if config.output else None
-            write_report(report, output_path)
+            if format == "json":
+                write_json_report(
+                    findings=findings,
+                    report=report,
+                    tools_executed=tools_executed,
+                    exit_code=0,
+                    repository=github_url,
+                )
+            else:
+                if not report:
+                    console.print("[yellow]⚠[/yellow] Audit produced no report content.")
+                    raise typer.Exit(code=1)
+
+                output_path = Path(config.output) if config.output else None
+                write_report(report, output_path)
 
     except RuntimeError as exc:
-        console.print(f"[red]Error:[/red] {exc}")
+        if format == "json":
+            import json as _json
+            print(_json.dumps(
+                {"status": "failed", "error": str(exc), "exit_code": 1},
+                indent=2,
+            ))
+        else:
+            console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1)
     except Exception as exc:
-        console.print(f"[red]Error:[/red] An unexpected error occurred: {exc}")
-        if verbose:
-            console.print_exception()
+        if format == "json":
+            import json as _json
+            print(_json.dumps(
+                {"status": "failed", "error": str(exc), "exit_code": 1},
+                indent=2,
+            ))
+        else:
+            console.print(f"[red]Error:[/red] An unexpected error occurred: {exc}")
+            if verbose:
+                console.print_exception()
         raise typer.Exit(code=1)
 
 

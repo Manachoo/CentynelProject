@@ -88,6 +88,7 @@ idea/
 ### Planned
 - **SaaS Platform**: Web interface with Supabase backend (see [RFC-001](docs/architecture/rfc-001-supabase-migration.md))
 - **Enterprise Features**: On-premise deployment, CI/CD integration, compliance reporting
+- **JSON Output Structure**: Group CLI JSON output keys (`status`, `repository`, `tools_executed`, `exit_code`) under a `metadata` object for cleaner contract
 
 ## Technology Stack
 
