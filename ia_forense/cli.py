@@ -140,7 +140,7 @@ def audit(
         except ImportError:
             console.print(
                 "[red]Error:[/red] Docker SDK is not installed. "
-                "Install it with: pip install ia-forense[docker]"
+                "Install it with: pip install ia-forense\\[docker]"
             )
             raise typer.Exit(code=1)
 
