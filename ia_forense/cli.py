@@ -209,22 +209,20 @@ def audit(
     except RuntimeError as exc:
         if format == "json":
             import json as _json
-            _json.dump(
+            print(_json.dumps(
                 {"status": "failed", "error": str(exc), "exit_code": 1},
-                sys.stdout, indent=2,
-            )
-            sys.stdout.write("\n")
+                indent=2,
+            ))
         else:
             console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1)
     except Exception as exc:
         if format == "json":
             import json as _json
-            _json.dump(
+            print(_json.dumps(
                 {"status": "failed", "error": str(exc), "exit_code": 1},
-                sys.stdout, indent=2,
-            )
-            sys.stdout.write("\n")
+                indent=2,
+            ))
         else:
             console.print(f"[red]Error:[/red] An unexpected error occurred: {exc}")
             if verbose:
