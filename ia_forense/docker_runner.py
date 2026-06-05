@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from ia_forense.config import AuditConfig
@@ -86,10 +86,22 @@ class DockerAuditRunner:
             # docker.errors.DockerException, connection errors, etc.
             return False
 
-    def run(self, repo_url: str, config: AuditConfig) -> dict:
+    def run(
+        self,
+        repo_url: str,
+        config: AuditConfig,
+        stderr_callback: Callable[[str], None] | None = None,
+    ) -> dict:
         """Launch a container, capture JSON stdout, return parsed dict.
 
         The container is **always** removed in a ``finally`` block.
+
+        Args:
+            repo_url: GitHub repository URL to audit.
+            config: Audit configuration with API keys and settings.
+            stderr_callback: Optional callback to receive container stderr output.
+                Called with each line of stderr as a string. Useful for streaming
+                progress logs when running with --verbose.
 
         Raises:
             DockerNotAvailableError: Docker daemon is unreachable.
@@ -132,10 +144,17 @@ class DockerAuditRunner:
                 "utf-8", errors="replace"
             )
 
+            # Capture stderr always (not just on error) for verbose logging.
+            stderr = container.logs(stdout=False, stderr=True).decode(
+                "utf-8", errors="replace"
+            )
+
+            if stderr_callback and stderr:
+                for line in stderr.splitlines():
+                    if line.strip():
+                        stderr_callback(line)
+
             if exit_code != 0:
-                stderr = container.logs(stdout=False, stderr=True).decode(
-                    "utf-8", errors="replace"
-                )
                 raise ContainerExecutionError(
                     f"Container exited with code {exit_code}: {stderr}"
                 )

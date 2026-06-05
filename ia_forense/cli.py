@@ -168,8 +168,15 @@ def audit(
             console.print(f"[bold]IA Forense[/bold] — Auditing {github_url} (Docker mode)")
             console.print(f"  Image: {config.docker_image}")
 
+        # Create stderr callback for verbose mode.
+        stderr_cb = None
+        if verbose:
+            def stderr_cb(line: str) -> None:
+                console.print(f"  [dim]{line}[/dim]")
+            stderr_cb = stderr_cb
+
         try:
-            result = runner.run(github_url, config)
+            result = runner.run(github_url, config, stderr_callback=stderr_cb)
         except DockerRunnerError as exc:
             if format == "json":
                 import json as _json
