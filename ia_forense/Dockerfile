@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && rm -rf /tmp/gitleaks /tmp/gitleaks.tar.gz
 
 # -- trivy (download binary from GitHub releases) --
-ARG TRIVY_VERSION=0.57.1
+ARG TRIVY_VERSION=0.71.0
 RUN curl -sSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
        -o /tmp/trivy.tar.gz \
     && mkdir -p /tmp/trivy \
@@ -54,7 +54,7 @@ COPY --from=builder /usr/local/bin/trivy /usr/local/bin/trivy
 # Install ia-forense CLI package.
 COPY pyproject.toml /app/pyproject.toml
 COPY ia_forense/ /app/ia_forense/
-RUN pip install --no-cache-dir "/app[openai]"
+RUN pip install --no-cache-dir "/app[all]"
 
 # Create non-root user (uid 1000) and set working directory.
 RUN useradd --create-home --uid 1000 auditor \
