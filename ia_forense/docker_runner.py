@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
@@ -42,6 +45,10 @@ class ContainerTimeoutError(DockerRunnerError):
 
 class ContainerExecutionError(DockerRunnerError):
     """Container exited with non-zero code or produced invalid output."""
+
+    def __init__(self, message: str, log_path: Path | None = None) -> None:
+        super().__init__(message)
+        self.log_path = log_path
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +93,40 @@ class DockerAuditRunner:
             # docker.errors.DockerException, connection errors, etc.
             return False
 
+    def _persist_failure_logs(
+        self,
+        stdout: str,
+        stderr: str,
+        container_id: str,
+        log_dir: str,
+        exit_code: int,
+        command: list[str],
+        duration: float,
+    ) -> Path | None:
+        """Write stdout/stderr to timestamped files. Returns log dir path or None on failure."""
+        try:
+            ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            short_id = container_id[:12]
+            target_dir = Path(log_dir) / f"{ts}_{short_id}"
+            target_dir.mkdir(parents=True, exist_ok=True)
+
+            (target_dir / "stdout.log").write_text(stdout, encoding="utf-8")
+            (target_dir / "stderr.log").write_text(stderr, encoding="utf-8")
+
+            meta = {
+                "exit_code": exit_code,
+                "image": self.image,
+                "command": command,
+                "duration_seconds": round(duration, 2),
+                "timestamp": ts,
+            }
+            (target_dir / ".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+            return target_dir
+        except Exception:
+            _logger.warning("Failed to persist container logs to disk", exc_info=True)
+            return None
+
     def run(
         self,
         repo_url: str,
@@ -124,6 +165,7 @@ class DockerAuditRunner:
 
         command = ["audit", repo_url, "--format", "json", "--quiet"]
 
+        start_time = time.time()
         container = None
         try:
             container = client.containers.run(
@@ -138,16 +180,21 @@ class DockerAuditRunner:
             )
 
             result = container.wait(timeout=self.timeout)
+            duration = time.time() - start_time
             exit_code: int = result.get("StatusCode", -1)
 
-            stdout = container.logs(stdout=True, stderr=False).decode(
-                "utf-8", errors="replace"
-            )
-
-            # Capture stderr always (not just on error) for verbose logging.
-            stderr = container.logs(stdout=False, stderr=True).decode(
-                "utf-8", errors="replace"
-            )
+            try:
+                stdout = container.logs(stdout=True, stderr=False).decode(
+                    "utf-8", errors="replace"
+                )
+                # Capture stderr always (not just on error) for verbose logging.
+                stderr = container.logs(stdout=False, stderr=True).decode(
+                    "utf-8", errors="replace"
+                )
+            except Exception as exc:
+                _logger.warning("Failed to retrieve container logs", exc_info=True)
+                stdout = ""
+                stderr = f"Failed to retrieve logs: {exc}"
 
             if stderr_callback and stderr:
                 for line in stderr.splitlines():
@@ -155,9 +202,20 @@ class DockerAuditRunner:
                         stderr_callback(line)
 
             if exit_code != 0:
-                raise ContainerExecutionError(
-                    f"Container exited with code {exit_code}: {stderr}"
+                log_path = self._persist_failure_logs(
+                    stdout=stdout,
+                    stderr=stderr,
+                    container_id=container.id,
+                    log_dir=config.docker_log_dir,
+                    exit_code=exit_code,
+                    command=command,
+                    duration=duration,
                 )
+                
+                msg = f"Container exited with code {exit_code}: {stderr}"
+                if log_path:
+                    msg += f"\nLogs saved to: {log_path}"
+                raise ContainerExecutionError(msg, log_path=log_path)
 
             # Exit code 0 — check for OOM kill via container state.
             try:

@@ -185,6 +185,9 @@ def audit(
                     indent=2,
                 ))
             else:
+                # If we have a specific log path, the message already includes it, 
+                # but we print the main error in red. Since the message has multiple lines,
+                # we can just print the whole exception.
                 console.print(f"[red]Error:[/red] {exc}")
             raise typer.Exit(code=1)
 

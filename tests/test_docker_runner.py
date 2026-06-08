@@ -241,6 +241,7 @@ class TestRunSuccess:
         )
 
         config = AuditConfig()
+        config.model = None
         runner = DockerAuditRunner()
 
         with patch.dict(sys.modules, modules):
@@ -317,6 +318,37 @@ class TestRunErrors:
                 runner.run("https://github.com/user/repo", config)
 
         container.remove.assert_called_once_with(force=True)
+
+    def test_non_zero_exit_persists_logs(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path
+    ):
+        _clean_env(monkeypatch)
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+
+        container = _make_mock_container(
+            exit_code=1,
+            stdout="my stdout",
+            stderr="my stderr"
+        )
+        modules, _, _ = _make_mock_docker(containers_run_return=container)
+
+        config = AuditConfig(docker_log_dir=str(tmp_path))
+        runner = DockerAuditRunner()
+
+        with patch.dict(sys.modules, modules):
+            with pytest.raises(ContainerExecutionError) as exc_info:
+                runner.run("https://github.com/user/repo", config)
+
+        assert exc_info.value.log_path is not None
+        log_dir = exc_info.value.log_path
+
+        assert log_dir.exists()
+        assert (log_dir / "stdout.log").read_text() == "my stdout"
+        assert (log_dir / "stderr.log").read_text() == "my stderr"
+        
+        meta = json.loads((log_dir / ".meta.json").read_text())
+        assert meta["exit_code"] == 1
+        assert "duration_seconds" in meta
 
     def test_invalid_json_raises_container_execution_error(
         self, monkeypatch: pytest.MonkeyPatch,
@@ -442,6 +474,26 @@ class TestCleanup:
         modules, _, _ = _make_mock_docker(containers_run_return=container)
 
         config = AuditConfig()
+        runner = DockerAuditRunner()
+
+        with patch.dict(sys.modules, modules):
+            with pytest.raises(ContainerExecutionError):
+                runner.run("https://github.com/user/repo", config)
+
+        container.remove.assert_called_once_with(force=True)
+
+    def test_cleanup_when_log_retrieval_fails(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path
+    ):
+        _clean_env(monkeypatch)
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+
+        container = _make_mock_container(exit_code=1)
+        container.logs.side_effect = Exception("Logs failed!")
+        
+        modules, _, _ = _make_mock_docker(containers_run_return=container)
+
+        config = AuditConfig(docker_log_dir=str(tmp_path))
         runner = DockerAuditRunner()
 
         with patch.dict(sys.modules, modules):
