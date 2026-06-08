@@ -31,3 +31,4 @@ class AuditConfig(BaseSettings):
     docker_timeout: int = 600
     docker_cpu_period: int = 100_000
     docker_cpu_quota: int = 200_000
+    docker_log_dir: str = ".ia-forense/logs"
