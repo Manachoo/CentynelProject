@@ -11,6 +11,7 @@ from langchain_core.language_models import BaseChatModel
 
 from ia_forense.agents.orchestrator.graph import (
     OrchestratorState,
+    _validate_findings,
     build_orchestrator_graph,
     compile_orchestrator,
     run_audit,
@@ -309,13 +310,13 @@ class TestOrchestratorEndToEnd:
 
         # Verify all specialists were called
         mock_guardian.assert_called_once_with(
-            mock_llm, sample_heatmap, sample_code_context
+            mock_llm, sample_heatmap, sample_code_context, valid_files=[]
         )
         mock_hunter.assert_called_once_with(
-            mock_llm, sample_heatmap, sample_code_context
+            mock_llm, sample_heatmap, sample_code_context, valid_files=[]
         )
         mock_inquisitor.assert_called_once_with(
-            mock_llm, sample_heatmap, sample_code_context
+            mock_llm, sample_heatmap, sample_code_context, valid_files=[]
         )
 
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
@@ -417,9 +418,9 @@ class TestOrchestratorEndToEnd:
             blast_radius="Isolated",
             issue_title="Info",
             data_flow_trace=None,
-            proof_of_concept="N/A",
-            evidence="No issues",
-            suggested_fix="No action needed",
+            proof_of_concept="No exploitable issue found.",
+            evidence="No issues detected.",
+            suggested_fix="No action needed.",
         )
 
         mock_guardian.return_value = minimal_finding
@@ -690,3 +691,91 @@ class TestOnNodeCompleteCallback:
         hunter_calls = [c for c in callback.call_args_list if c.args[0] == "hunter"]
         assert len(hunter_calls) == 1
         assert hunter_calls[0].args[1] == {"findings": []}
+
+
+# ---------------------------------------------------------------------------
+# _validate_findings tests (file path existence check)
+# ---------------------------------------------------------------------------
+
+class TestValidateFindings:
+    """Tests for _validate_findings — file path existence check in synthesizer."""
+
+    def _make_finding(self, file_path: str) -> AuditFinding:
+        return AuditFinding(
+            file_path=file_path,
+            start_line=1,
+            end_line=2,
+            category="Data Leak",
+            severity="Warning",
+            blast_radius="Isolated",
+            issue_title="Test finding for validation",
+            data_flow_trace=None,
+            proof_of_concept="Test proof of concept.",
+            evidence="Test evidence description.",
+            suggested_fix="Test suggested fix.",
+        )
+
+    def test_drops_finding_with_nonexistent_file(self):
+        """Findings with file_path not in valid_files are dropped."""
+        findings = [self._make_finding("src/nonexistent.py")]
+        valid_files = ["src/app.py", "src/utils.py"]
+
+        result = _validate_findings(findings, valid_files)
+        assert len(result) == 0
+
+    def test_preserves_finding_with_valid_file(self):
+        """Findings with file_path in valid_files are preserved."""
+        findings = [self._make_finding("src/app.py")]
+        valid_files = ["src/app.py", "src/utils.py"]
+
+        result = _validate_findings(findings, valid_files)
+        assert len(result) == 1
+        assert result[0].file_path == "src/app.py"
+
+    def test_mixed_valid_and_invalid_findings(self):
+        """Only findings with valid file paths are kept."""
+        findings = [
+            self._make_finding("src/app.py"),
+            self._make_finding("src/fake.py"),
+            self._make_finding("src/utils.py"),
+        ]
+        valid_files = ["src/app.py", "src/utils.py"]
+
+        result = _validate_findings(findings, valid_files)
+        assert len(result) == 2
+        paths = {f.file_path for f in result}
+        assert paths == {"src/app.py", "src/utils.py"}
+
+    def test_empty_valid_files_passes_through(self):
+        """When valid_files is empty, all findings pass through (no validation)."""
+        findings = [self._make_finding("src/anything.py")]
+        result = _validate_findings(findings, [])
+        assert len(result) == 1
+
+    def test_logs_warning_for_dropped_finding(self, caplog):
+        """Dropping a finding logs a warning with the invalid path."""
+        import logging
+
+        findings = [self._make_finding("src/nonexistent.py")]
+        valid_files = ["src/app.py"]
+
+        with caplog.at_level(logging.WARNING):
+            result = _validate_findings(findings, valid_files)
+
+        assert len(result) == 0
+        assert "src/nonexistent.py" in caplog.text
+
+    def test_synthesize_node_validates_findings(self, sample_findings):
+        """_synthesize_node drops findings with invalid file paths before report."""
+        state: OrchestratorState = {
+            "heatmap": {},
+            "code_context": "",
+            "valid_files": ["src/app.py"],  # Only src/app.py is valid
+            "findings": sample_findings,  # Contains src/app.py and src/api/users.py
+            "report": "",
+        }
+
+        result = _synthesize_node(state)
+        # src/api/users.py finding should be dropped
+        assert "IDOR" not in result["report"]
+        assert "SQL Injection" in result["report"]

@@ -178,12 +178,16 @@ class IngestionPipeline:
 
         hotspots = sorted(file_counts, key=file_counts.get, reverse=True)[:10]
 
-        # Fallback: if no findings at all, point to the repo src dir
-        if not hotspots:
-            src_dir = os.path.join(repo_path, "src")
-            hotspots = [src_dir] if os.path.isdir(src_dir) else [repo_path]
-
-        status = "completed" if tools_executed else "no_tools"
+        # Determine status based on tool execution and findings.
+        if not tools_executed:
+            status = "no_tools"
+        elif not hotspots:
+            # Tools ran but produced zero findings — emit sentinel status
+            # instead of falling back to the repository root directory.
+            hotspots = []
+            status = "no_findings"
+        else:
+            status = "completed"
 
         return {
             "sast_findings": all_findings,

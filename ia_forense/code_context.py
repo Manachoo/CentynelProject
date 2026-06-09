@@ -202,3 +202,29 @@ def extract_code_context(
             break  # Budget exhausted.
 
     return "".join(context_parts)
+
+
+def collect_file_inventory(repo_path: Path, max_files: int = 200) -> List[str]:
+    """Return relative POSIX paths of source files, capped at *max_files*.
+
+    Reuses ``_collect_source_files`` to walk the repository and filter by
+    extension / skipped directories.  Paths are returned in discovery order
+    (OS walk order), truncated to *max_files* entries.
+
+    Args:
+        repo_path: Root directory of the cloned repository.
+        max_files: Maximum number of paths to return (default 200).
+
+    Returns:
+        A list of relative POSIX path strings.
+    """
+    repo_path = Path(repo_path).resolve()
+    source_files = _collect_source_files(repo_path)
+
+    result: List[str] = []
+    for fpath in source_files:
+        if len(result) >= max_files:
+            break
+        result.append(fpath.relative_to(repo_path).as_posix())
+
+    return result

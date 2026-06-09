@@ -12,6 +12,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
 from ia_forense.models.schema import AuditFinding
+from ia_forense.agents.prompts.anti_hallucination import (
+    ANTI_HALLUCINATION_BLOCK,
+    format_file_inventory,
+)
 
 INQUISITOR_SYSTEM_PROMPT = """\
 You are Inquisidor, a specialist security agent focused on logic, state, \
@@ -41,7 +45,7 @@ For every finding you produce, you MUST:
 
 If the vulnerability is purely speculative or you cannot demonstrate a \
 concrete attack path, DISCARD the finding.
-"""
+""" + ANTI_HALLUCINATION_BLOCK
 
 INQUISITOR_HUMAN_PROMPT = """\
 Analyze the following codebase context and SAST heat map for logic, state, \
@@ -52,6 +56,8 @@ and access control vulnerabilities.
 
 ## Code Context
 {code_context}
+
+{valid_files}
 
 Return your findings as a list of AuditFinding objects. Each finding must \
 include a data_flow_trace showing the vulnerable code path, a logical proof \
@@ -92,6 +98,7 @@ def run_inquisitor(
     heatmap: Dict[str, Any],
     code_context: str,
     *,
+    valid_files: Optional[List[str]] = None,
     prompt: Optional[ChatPromptTemplate] = None,
 ) -> AuditFinding:
     """Convenience function to run the Inquisitor agent synchronously.
@@ -100,6 +107,7 @@ def run_inquisitor(
         llm: Chat model with structured output support.
         heatmap: SAST heat map dictionary from the ingestion pipeline.
         code_context: Source code context string to analyze.
+        valid_files: Optional list of valid file paths for anti-hallucination.
         prompt: Optional custom prompt template.
 
     Returns:
@@ -107,5 +115,9 @@ def run_inquisitor(
     """
     chain = create_inquisitor_agent(llm, prompt=prompt)
     return chain.invoke(
-        {"heatmap": str(heatmap), "code_context": code_context}
+        {
+            "heatmap": str(heatmap),
+            "code_context": code_context,
+            "valid_files": format_file_inventory(valid_files or []),
+        }
     )

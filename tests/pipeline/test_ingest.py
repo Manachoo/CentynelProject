@@ -21,8 +21,8 @@ def test_ingestion_pipeline_ephemeral_cleanup():
         
         # Test heatmap generation
         heatmap = pipeline.generate_sast_heatmap()
-        assert heatmap["status"] in ("completed", "no_tools")
-        assert len(heatmap["hotspots"]) > 0
+        assert heatmap["status"] in ("completed", "no_tools", "no_findings")
+        assert isinstance(heatmap["hotspots"], list)
 
     # Verify that the context manager cleaned up the directory
     assert workspace_path is not None
@@ -221,6 +221,50 @@ class TestSASTHeatmap:
             heatmap = pipeline.generate_sast_heatmap()
             # src/db.py has 2 findings, should be the top hotspot
             assert heatmap["hotspots"][0] == "src/db.py"
+        finally:
+            import shutil
+            shutil.rmtree(pipeline.workspace_path, ignore_errors=True)
+
+    @patch("ia_forense.pipeline.ingest.shutil.which")
+    @patch("ia_forense.pipeline.ingest.subprocess.run")
+    def test_no_findings_returns_sentinel_status(self, mock_run, mock_which):
+        """When SAST tools run but find nothing, status is 'no_findings' and hotspots is empty."""
+        # All tools are installed (they "run")
+        mock_which.side_effect = lambda tool: f"/usr/bin/{tool}"
+
+        # But all tools return empty results
+        mock_run.return_value = MagicMock(stdout="{}", returncode=0)
+
+        pipeline = IngestionPipeline.__new__(IngestionPipeline)
+        pipeline.repo_url = "dummy"
+        pipeline._temp_dir = None
+        pipeline.workspace_path = tempfile.mkdtemp()
+        os.makedirs(os.path.join(pipeline.workspace_path, "repo"), exist_ok=True)
+
+        try:
+            heatmap = pipeline.generate_sast_heatmap()
+            assert heatmap["status"] == "no_findings"
+            assert heatmap["hotspots"] == []
+            assert heatmap["sast_findings"] == []
+            # Tools still executed (they ran, just found nothing)
+            assert len(heatmap["tools_executed"]) > 0
+        finally:
+            import shutil
+            shutil.rmtree(pipeline.workspace_path, ignore_errors=True)
+
+    @patch("ia_forense.pipeline.ingest.shutil.which", return_value=None)
+    def test_no_tools_returns_no_tools_status(self, mock_which):
+        """When no SAST tools are available, status is 'no_tools'."""
+        pipeline = IngestionPipeline.__new__(IngestionPipeline)
+        pipeline.repo_url = "dummy"
+        pipeline._temp_dir = None
+        pipeline.workspace_path = tempfile.mkdtemp()
+        os.makedirs(os.path.join(pipeline.workspace_path, "repo"), exist_ok=True)
+
+        try:
+            heatmap = pipeline.generate_sast_heatmap()
+            assert heatmap["status"] == "no_tools"
+            assert heatmap["tools_executed"] == []
         finally:
             import shutil
             shutil.rmtree(pipeline.workspace_path, ignore_errors=True)

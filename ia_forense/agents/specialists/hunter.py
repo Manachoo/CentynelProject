@@ -12,6 +12,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
 from ia_forense.models.schema import AuditFinding
+from ia_forense.agents.prompts.anti_hallucination import (
+    ANTI_HALLUCINATION_BLOCK,
+    format_file_inventory,
+)
 
 HUNTER_SYSTEM_PROMPT = """\
 You are Cazador (Hunter), a specialist security agent focused on data flow \
@@ -37,7 +41,7 @@ For every finding you produce, you MUST:
 ANTI-HALLUCINATION RULE: If you cannot prove a continuous, verifiable trace \
 from source to sink within the provided code, DISCARD the finding. Never \
 report speculative injection paths.
-"""
+""" + ANTI_HALLUCINATION_BLOCK
 
 HUNTER_HUMAN_PROMPT = """\
 Analyze the following codebase context and SAST heat map for injection \
@@ -48,6 +52,8 @@ vulnerabilities by tracing data flow from source to sink.
 
 ## Code Context
 {code_context}
+
+{valid_files}
 
 Return your findings as a list of AuditFinding objects. Each finding must \
 include a complete data_flow_trace from the source input to the vulnerable \
@@ -89,6 +95,7 @@ def run_hunter(
     heatmap: Dict[str, Any],
     code_context: str,
     *,
+    valid_files: Optional[List[str]] = None,
     prompt: Optional[ChatPromptTemplate] = None,
 ) -> AuditFinding:
     """Convenience function to run the Hunter agent synchronously.
@@ -97,6 +104,7 @@ def run_hunter(
         llm: Chat model with structured output support.
         heatmap: SAST heat map dictionary from the ingestion pipeline.
         code_context: Source code context string to analyze.
+        valid_files: Optional list of valid file paths for anti-hallucination.
         prompt: Optional custom prompt template.
 
     Returns:
@@ -104,5 +112,9 @@ def run_hunter(
     """
     chain = create_hunter_agent(llm, prompt=prompt)
     return chain.invoke(
-        {"heatmap": str(heatmap), "code_context": code_context}
+        {
+            "heatmap": str(heatmap),
+            "code_context": code_context,
+            "valid_files": format_file_inventory(valid_files or []),
+        }
     )

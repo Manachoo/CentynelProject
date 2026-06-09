@@ -9,9 +9,28 @@ from unittest.mock import Mock
 import pytest
 from langchain_core.language_models import BaseChatModel
 
-from ia_forense.agents.specialists.guardian import create_guardian_agent, run_guardian
-from ia_forense.agents.specialists.hunter import create_hunter_agent, run_hunter
-from ia_forense.agents.specialists.inquisitor import create_inquisitor_agent, run_inquisitor
+from ia_forense.agents.specialists.guardian import (
+    GUARDIAN_SYSTEM_PROMPT,
+    GUARDIAN_HUMAN_PROMPT,
+    create_guardian_agent,
+    run_guardian,
+)
+from ia_forense.agents.specialists.hunter import (
+    HUNTER_SYSTEM_PROMPT,
+    HUNTER_HUMAN_PROMPT,
+    create_hunter_agent,
+    run_hunter,
+)
+from ia_forense.agents.specialists.inquisitor import (
+    INQUISITOR_SYSTEM_PROMPT,
+    INQUISITOR_HUMAN_PROMPT,
+    create_inquisitor_agent,
+    run_inquisitor,
+)
+from ia_forense.agents.prompts.anti_hallucination import (
+    ANTI_HALLUCINATION_BLOCK,
+    format_file_inventory,
+)
 from ia_forense.models.schema import AuditFinding
 
 
@@ -123,3 +142,56 @@ class TestAgentStructuredOutput:
         from langchain_core.runnables import RunnableSequence
         chain = create_guardian_agent(mock_llm)
         assert isinstance(chain, RunnableSequence)
+
+
+# ---------------------------------------------------------------------------
+# Anti-hallucination block inclusion tests
+# ---------------------------------------------------------------------------
+
+class TestAntiHallucinationBlockInclusion:
+    """Verify all agents include the shared ANTI_HALLUCINATION_BLOCK."""
+
+    def test_guardian_system_prompt_contains_block(self):
+        """Guardian system prompt includes the anti-hallucination block."""
+        assert ANTI_HALLUCINATION_BLOCK in GUARDIAN_SYSTEM_PROMPT
+
+    def test_hunter_system_prompt_contains_block(self):
+        """Hunter system prompt includes the anti-hallucination block."""
+        assert ANTI_HALLUCINATION_BLOCK in HUNTER_SYSTEM_PROMPT
+
+    def test_inquisitor_system_prompt_contains_block(self):
+        """Inquisitor system prompt includes the anti-hallucination block."""
+        assert ANTI_HALLUCINATION_BLOCK in INQUISITOR_SYSTEM_PROMPT
+
+    def test_guardian_human_prompt_has_valid_files_placeholder(self):
+        """Guardian human prompt includes {valid_files} placeholder."""
+        assert "{valid_files}" in GUARDIAN_HUMAN_PROMPT
+
+    def test_hunter_human_prompt_has_valid_files_placeholder(self):
+        """Hunter human prompt includes {valid_files} placeholder."""
+        assert "{valid_files}" in HUNTER_HUMAN_PROMPT
+
+    def test_inquisitor_human_prompt_has_valid_files_placeholder(self):
+        """Inquisitor human prompt includes {valid_files} placeholder."""
+        assert "{valid_files}" in INQUISITOR_HUMAN_PROMPT
+
+
+class TestFormatFileInventory:
+    """Tests for the format_file_inventory helper."""
+
+    def test_formats_paths_as_list(self):
+        """Formatted inventory contains each path as a bullet."""
+        result = format_file_inventory(["src/app.py", "src/utils.py"])
+        assert "- src/app.py" in result
+        assert "- src/utils.py" in result
+
+    def test_empty_inventory_shows_warning(self):
+        """Empty inventory returns a warning message."""
+        result = format_file_inventory([])
+        assert "No valid source files" in result
+        assert "Do NOT produce any file-specific findings" in result
+
+    def test_inventory_has_header(self):
+        """Formatted inventory includes a header section."""
+        result = format_file_inventory(["src/app.py"])
+        assert "Valid File Inventory" in result

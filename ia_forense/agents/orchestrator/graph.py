@@ -30,6 +30,7 @@ class OrchestratorState(TypedDict):
     Attributes:
         heatmap: SAST heat map from the ingestion pipeline.
         code_context: Source code context string to analyze.
+        valid_files: List of valid repository file paths for anti-hallucination.
         findings: Aggregated findings from all specialist agents.
             Uses ``operator.add`` reducer so parallel nodes can each
             append their findings independently.
@@ -38,6 +39,7 @@ class OrchestratorState(TypedDict):
 
     heatmap: Dict[str, Any]
     code_context: str
+    valid_files: List[str]
     findings: Annotated[List[AuditFinding], add]
     report: str
 
@@ -53,7 +55,10 @@ def _run_guardian_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str
         Dict with ``findings`` key containing Guardian's findings list.
     """
     try:
-        finding = run_guardian(llm, state["heatmap"], state["code_context"])
+        finding = run_guardian(
+            llm, state["heatmap"], state["code_context"],
+            valid_files=state.get("valid_files", []),
+        )
         return {"findings": [finding]}
     except Exception:
         logger.exception("Guardian agent failed")
@@ -71,7 +76,10 @@ def _run_hunter_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, 
         Dict with ``findings`` key containing Hunter's findings list.
     """
     try:
-        finding = run_hunter(llm, state["heatmap"], state["code_context"])
+        finding = run_hunter(
+            llm, state["heatmap"], state["code_context"],
+            valid_files=state.get("valid_files", []),
+        )
         return {"findings": [finding]}
     except Exception:
         logger.exception("Hunter agent failed")
@@ -89,15 +97,53 @@ def _run_inquisitor_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[s
         Dict with ``findings`` key containing Inquisitor's findings list.
     """
     try:
-        finding = run_inquisitor(llm, state["heatmap"], state["code_context"])
+        finding = run_inquisitor(
+            llm, state["heatmap"], state["code_context"],
+            valid_files=state.get("valid_files", []),
+        )
         return {"findings": [finding]}
     except Exception:
         logger.exception("Inquisitor agent failed")
         return {"findings": []}
 
 
+def _validate_findings(
+    findings: List[AuditFinding],
+    valid_files: List[str],
+) -> List[AuditFinding]:
+    """Drop findings whose ``file_path`` is not in the valid file inventory.
+
+    Args:
+        findings: List of findings to validate.
+        valid_files: List of valid relative file paths from the repository.
+
+    Returns:
+        Filtered list containing only findings with valid file paths.
+    """
+    if not valid_files:
+        # No inventory available — cannot validate, pass through as-is.
+        return findings
+
+    valid_set = set(valid_files)
+    validated: List[AuditFinding] = []
+
+    for finding in findings:
+        if finding.file_path in valid_set:
+            validated.append(finding)
+        else:
+            logger.warning(
+                "Dropping finding for non-existent file: %s (issue: %s)",
+                finding.file_path,
+                finding.issue_title,
+            )
+
+    return validated
+
+
 def _synthesize_node(state: OrchestratorState) -> Dict[str, Any]:
     """Run the synthesizer to deduplicate and generate the final report.
+
+    Validates findings against the file inventory before generating the report.
 
     Args:
         state: Current graph state with aggregated findings.
@@ -106,6 +152,11 @@ def _synthesize_node(state: OrchestratorState) -> Dict[str, Any]:
         Dict with ``report`` key containing the Markdown report.
     """
     findings = state.get("findings", [])
+    valid_files = state.get("valid_files", [])
+
+    # Post-validation: drop findings referencing non-existent files.
+    findings = _validate_findings(findings, valid_files)
+
     report = generate_report(findings)
     return {"report": report}
 
@@ -208,6 +259,8 @@ def run_audit(
     llm: BaseChatModel,
     heatmap: Dict[str, Any],
     code_context: str,
+    *,
+    valid_files: Optional[List[str]] = None,
     on_node_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """Run the full audit orchestrator pipeline.
@@ -219,6 +272,7 @@ def run_audit(
         llm: Chat model with structured output support.
         heatmap: SAST heat map from the ingestion pipeline.
         code_context: Source code context to analyze.
+        valid_files: Optional list of valid file paths for anti-hallucination.
         on_node_complete: Optional callback invoked after each node completes.
             Receives ``(node_name, result_dict)``.  Defaults to ``None``.
 
@@ -229,6 +283,7 @@ def run_audit(
     return app.invoke({
         "heatmap": heatmap,
         "code_context": code_context,
+        "valid_files": valid_files or [],
         "findings": [],
         "report": "",
     })

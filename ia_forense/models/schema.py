@@ -1,18 +1,24 @@
 from typing import Literal, Optional
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Categories that are static/configuration issues — no dynamic source-to-sink trace needed.
 DATA_FLOW_TRACE_EXEMPT_CATEGORIES = frozenset({"Data Leak", "Cryptographic Failure"})
 
+# Known placeholder values that LLMs sometimes emit instead of real content.
+_PLACEHOLDER_BLOCKLIST = frozenset({
+    "string", "n/a", "none", "null", "todo", "placeholder",
+    "example", "tbd", "insert here", "lorem ipsum",
+})
+
 
 class AuditFinding(BaseModel):
-    file_path: str = Field(description="Ruta del archivo afectado principal")
+    file_path: str = Field(min_length=3, description="Ruta del archivo afectado principal")
     start_line: int = Field(description="Línea de inicio del bloque de código vulnerable")
     end_line: int = Field(description="Línea final del bloque de código vulnerable (permite reemplazo exacto futuro)")
     category: Literal["Injection", "Broken Access Control", "Cryptographic Failure", "Data Leak", "Race Condition", "Trust Boundary"]
     severity: Literal["Critical", "Warning", "Suggestion"]
     blast_radius: Literal["Isolated", "Modular", "Systemic"]
-    issue_title: str = Field(description="Título corto y preciso del problema")
+    issue_title: str = Field(min_length=3, description="Título corto y preciso del problema")
     
     # Sistema Anti-Alucinación (Condicional)
     data_flow_trace: Optional[str] = Field(
@@ -20,11 +26,21 @@ class AuditFinding(BaseModel):
         description="Requerido para Injection, Broken Access Control, Race Condition, Trust Boundary. "
                     "Exento para Data Leak y Cryptographic Failure (vulnerabilidades estáticas)."
     )
-    proof_of_concept: str = Field(description="Prueba de Concepto (PoC) teórica de cómo se explota esto. Si la lógica del PoC es imposible, el modelo descartará el hallazgo.")
+    proof_of_concept: str = Field(min_length=3, description="Prueba de Concepto (PoC) teórica de cómo se explota esto. Si la lógica del PoC es imposible, el modelo descartará el hallazgo.")
     
     # La Cura (Diff-Ready)
-    evidence: str = Field(description="Explicación técnica de la vulnerabilidad")
-    suggested_fix: str = Field(description="Snippet de código exacto, seguro y aplicable que soluciona el problema reemplazando desde start_line hasta end_line.")
+    evidence: str = Field(min_length=3, description="Explicación técnica de la vulnerabilidad")
+    suggested_fix: str = Field(min_length=3, description="Snippet de código exacto, seguro y aplicable que soluciona el problema reemplazando desde start_line hasta end_line.")
+
+    @field_validator("file_path", "issue_title", "evidence", "suggested_fix", "proof_of_concept", mode="before")
+    @classmethod
+    def _reject_placeholders(cls, v: str) -> str:
+        """Reject known placeholder values that LLMs sometimes emit."""
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError("Field must be a non-empty string")
+        if v.strip().lower() in _PLACEHOLDER_BLOCKLIST:
+            raise ValueError(f"Placeholder value '{v}' is not allowed")
+        return v
 
     @model_validator(mode="after")
     def _enforce_data_flow_trace(self) -> "AuditFinding":

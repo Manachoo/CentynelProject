@@ -1,6 +1,6 @@
 import pytest
 from pydantic import ValidationError
-from ia_forense.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding, _PLACEHOLDER_BLOCKLIST
 
 def test_audit_finding_valid():
     finding = AuditFinding(
@@ -120,3 +120,129 @@ class TestDataFlowTraceExemption:
             **self.BASE,
         )
         assert finding.data_flow_trace is not None
+
+
+# ---------------------------------------------------------------------------
+# Placeholder rejection tests (field_validator)
+# ---------------------------------------------------------------------------
+
+class TestPlaceholderRejection:
+    """Verify field_validator rejects known placeholder values."""
+
+    BASE = {
+        "start_line": 10,
+        "end_line": 15,
+        "category": "Data Leak",
+        "severity": "Critical",
+        "blast_radius": "Systemic",
+        "data_flow_trace": None,
+        "proof_of_concept": "Attacker does X to exploit.",
+        "evidence": "Technical explanation here.",
+        "suggested_fix": "Use parameterized queries.",
+    }
+
+    def _make_kwargs(self, **overrides):
+        """Build kwargs dict with defaults, allowing overrides."""
+        kwargs = {**self.BASE}
+        kwargs.update(overrides)
+        return kwargs
+
+    @pytest.mark.parametrize("placeholder", sorted(_PLACEHOLDER_BLOCKLIST))
+    def test_placeholder_rejected_in_issue_title(self, placeholder):
+        """Each blocklisted placeholder value is rejected in issue_title."""
+        with pytest.raises(ValidationError, match="Placeholder value"):
+            AuditFinding(**self._make_kwargs(
+                file_path="src/app.py",
+                issue_title=placeholder,
+            ))
+
+    @pytest.mark.parametrize("placeholder", sorted(_PLACEHOLDER_BLOCKLIST))
+    def test_placeholder_rejected_in_file_path(self, placeholder):
+        """Each blocklisted placeholder value is rejected in file_path."""
+        with pytest.raises(ValidationError, match="Placeholder value"):
+            AuditFinding(**self._make_kwargs(
+                file_path=placeholder,
+                issue_title="Valid finding title",
+            ))
+
+    @pytest.mark.parametrize("placeholder", sorted(_PLACEHOLDER_BLOCKLIST))
+    def test_placeholder_rejected_in_evidence(self, placeholder):
+        """Each blocklisted placeholder value is rejected in evidence."""
+        with pytest.raises(ValidationError, match="Placeholder value"):
+            AuditFinding(**self._make_kwargs(
+                file_path="src/app.py",
+                issue_title="Valid finding title",
+                evidence=placeholder,
+            ))
+
+    @pytest.mark.parametrize("placeholder", sorted(_PLACEHOLDER_BLOCKLIST))
+    def test_placeholder_rejected_case_insensitive(self, placeholder):
+        """Placeholder rejection is case-insensitive."""
+        with pytest.raises(ValidationError, match="Placeholder value"):
+            AuditFinding(**self._make_kwargs(
+                file_path="src/app.py",
+                issue_title=placeholder.upper(),
+            ))
+
+    def test_valid_content_passes(self):
+        """Valid non-placeholder content passes validation."""
+        finding = AuditFinding(**self._make_kwargs(
+            file_path="src/app.py",
+            issue_title="SQL Injection in login endpoint",
+        ))
+        assert finding.issue_title == "SQL Injection in login endpoint"
+
+    def test_empty_string_rejected(self):
+        """Empty strings are rejected by the placeholder validator."""
+        with pytest.raises(ValidationError, match="non-empty string"):
+            AuditFinding(**self._make_kwargs(
+                file_path="src/app.py",
+                issue_title="",
+            ))
+
+    def test_whitespace_only_rejected(self):
+        """Whitespace-only strings are rejected."""
+        with pytest.raises(ValidationError, match="non-empty string"):
+            AuditFinding(**self._make_kwargs(
+                file_path="src/app.py",
+                issue_title="   ",
+            ))
+
+
+# ---------------------------------------------------------------------------
+# min_length enforcement tests
+# ---------------------------------------------------------------------------
+
+class TestMinLengthEnforcement:
+    """Verify min_length=3 is enforced on key fields."""
+
+    BASE = {
+        "start_line": 10,
+        "end_line": 15,
+        "category": "Data Leak",
+        "severity": "Critical",
+        "blast_radius": "Systemic",
+        "data_flow_trace": None,
+        "proof_of_concept": "Attacker does X to exploit.",
+        "evidence": "Technical explanation here.",
+        "suggested_fix": "Use parameterized queries.",
+    }
+
+    def test_file_path_min_length_rejects_short(self):
+        """file_path shorter than 3 chars is rejected."""
+        with pytest.raises(ValidationError):
+            AuditFinding(file_path="ab", issue_title="Valid title here", **self.BASE)
+
+    def test_issue_title_min_length_rejects_short(self):
+        """issue_title shorter than 3 chars is rejected."""
+        with pytest.raises(ValidationError):
+            AuditFinding(file_path="src/app.py", issue_title="ab", **self.BASE)
+
+    def test_valid_min_length_passes(self):
+        """Fields with exactly 3 chars pass validation."""
+        finding = AuditFinding(
+            file_path="a.py",  # 4 chars, valid
+            issue_title="SQL",  # 3 chars, valid
+            **self.BASE,
+        )
+        assert finding.issue_title == "SQL"

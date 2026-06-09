@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ia_forense.code_context import extract_code_context
+from ia_forense.code_context import collect_file_inventory, extract_code_context
 
 
 @pytest.fixture
@@ -199,3 +199,73 @@ class TestEdgeCases:
         assert "app.js" in result
         assert "server.ts" in result
         assert "main.go" in result
+
+
+# ---------------------------------------------------------------------------
+# collect_file_inventory tests
+# ---------------------------------------------------------------------------
+
+class TestCollectFileInventory:
+    """Tests for collect_file_inventory function."""
+
+    def test_returns_relative_posix_paths(self, sample_repo: Path):
+        """Inventory returns relative POSIX paths."""
+        result = collect_file_inventory(sample_repo)
+        assert isinstance(result, list)
+        assert all(isinstance(p, str) for p in result)
+        # Paths should be relative (no leading /)
+        for p in result:
+            assert not p.startswith("/")
+            assert "\\" not in p  # POSIX style
+
+    def test_includes_source_files(self, sample_repo: Path):
+        """Inventory includes all source files from the repo."""
+        result = collect_file_inventory(sample_repo)
+        assert "src/app.py" in result
+        assert "src/utils.py" in result
+        assert "lib/core.py" in result
+
+    def test_excludes_non_source_files(self, sample_repo: Path):
+        """Inventory excludes non-source files like README.md."""
+        result = collect_file_inventory(sample_repo)
+        assert "README.md" not in result
+
+    def test_skips_excluded_directories(self, sample_repo: Path):
+        """Inventory skips __pycache__, .git, node_modules, etc."""
+        result = collect_file_inventory(sample_repo)
+        for p in result:
+            assert "__pycache__" not in p
+            assert ".git" not in p
+            assert "node_modules" not in p
+
+    def test_caps_at_max_files(self, tmp_path: Path):
+        """Inventory is capped at max_files entries."""
+        # Create 300 source files
+        src = tmp_path / "src"
+        src.mkdir()
+        for i in range(300):
+            (src / f"file_{i:04d}.py").write_text(f"x = {i}\n")
+
+        result = collect_file_inventory(tmp_path, max_files=200)
+        assert len(result) == 200
+
+    def test_under_cap_returns_all(self, sample_repo: Path):
+        """When repo has fewer files than max_files, all are returned."""
+        result = collect_file_inventory(sample_repo, max_files=200)
+        # sample_repo has 3 source files
+        assert len(result) == 3
+
+    def test_empty_repo_returns_empty_list(self, tmp_path: Path):
+        """Empty repo returns an empty inventory."""
+        result = collect_file_inventory(tmp_path)
+        assert result == []
+
+    def test_default_max_files_is_200(self, tmp_path: Path):
+        """Default max_files parameter is 200."""
+        src = tmp_path / "src"
+        src.mkdir()
+        for i in range(250):
+            (src / f"file_{i:04d}.py").write_text(f"x = {i}\n")
+
+        result = collect_file_inventory(tmp_path)
+        assert len(result) == 200

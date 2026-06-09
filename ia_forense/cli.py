@@ -10,7 +10,7 @@ from typing import Literal, Optional
 import typer
 from rich.console import Console
 
-from ia_forense.code_context import extract_code_context
+from ia_forense.code_context import collect_file_inventory, extract_code_context
 from ia_forense.config import AuditConfig
 from ia_forense.llm.factory import create_llm
 from ia_forense.output import write_json_report, write_report
@@ -247,8 +247,12 @@ def audit(
                 repo_path, heatmap, token_budget=config.token_budget
             )
 
+            # Collect file inventory for anti-hallucination validation.
+            valid_files = collect_file_inventory(repo_path)
+
             if verbose:
                 _logger.debug("Code context: %d chars", len(code_context))
+                _logger.debug("File inventory: %d files", len(valid_files))
 
             # --- 10. Run audit with progress callback ---
             if not quiet:
@@ -262,6 +266,7 @@ def audit(
                 llm=llm,
                 heatmap=heatmap,
                 code_context=code_context,
+                valid_files=valid_files,
                 on_node_complete=on_complete,
             )
 
