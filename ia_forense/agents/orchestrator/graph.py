@@ -55,11 +55,11 @@ def _run_guardian_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str
         Dict with ``findings`` key containing Guardian's findings list.
     """
     try:
-        finding = run_guardian(
+        findings_list = run_guardian(
             llm, state["heatmap"], state["code_context"],
             valid_files=state.get("valid_files", []),
         )
-        return {"findings": [finding]}
+        return {"findings": findings_list}
     except Exception:
         logger.exception("Guardian agent failed")
         return {"findings": []}
@@ -76,11 +76,11 @@ def _run_hunter_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, 
         Dict with ``findings`` key containing Hunter's findings list.
     """
     try:
-        finding = run_hunter(
+        findings_list = run_hunter(
             llm, state["heatmap"], state["code_context"],
             valid_files=state.get("valid_files", []),
         )
-        return {"findings": [finding]}
+        return {"findings": findings_list}
     except Exception:
         logger.exception("Hunter agent failed")
         return {"findings": []}
@@ -97,11 +97,11 @@ def _run_inquisitor_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[s
         Dict with ``findings`` key containing Inquisitor's findings list.
     """
     try:
-        finding = run_inquisitor(
+        findings_list = run_inquisitor(
             llm, state["heatmap"], state["code_context"],
             valid_files=state.get("valid_files", []),
         )
-        return {"findings": [finding]}
+        return {"findings": findings_list}
     except Exception:
         logger.exception("Inquisitor agent failed")
         return {"findings": []}

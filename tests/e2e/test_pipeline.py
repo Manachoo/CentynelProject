@@ -8,10 +8,10 @@ from ia_forense.agents.orchestrator.graph import run_audit
 class MockLLM(MagicMock):
     def with_structured_output(self, schema):
         from langchain_core.runnables import RunnableLambda
-        from ia_forense.models.schema import AuditFinding
+        from ia_forense.models.schema import AuditFinding, FindingsList
         
         def invoke_mock(*args, **kwargs):
-            return AuditFinding(
+            return FindingsList(findings=[AuditFinding(
                 file_path="src/db.py",
                 start_line=10,
                 end_line=10,
@@ -23,7 +23,7 @@ class MockLLM(MagicMock):
                 proof_of_concept="Proof of concept",
                 evidence="Unsanitized query",
                 suggested_fix="use parameterized"
-            )
+            )])
             
         return RunnableLambda(invoke_mock)
 

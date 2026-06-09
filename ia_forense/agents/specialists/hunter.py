@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from ia_forense.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding, FindingsList
 from ia_forense.agents.prompts.anti_hallucination import (
     ANTI_HALLUCINATION_BLOCK,
     format_file_inventory,
@@ -41,6 +41,8 @@ For every finding you produce, you MUST:
 ANTI-HALLUCINATION RULE: If you cannot prove a continuous, verifiable trace \
 from source to sink within the provided code, DISCARD the finding. Never \
 report speculative injection paths.
+
+Report ALL vulnerabilities you detect, not only the most critical one. Order them by severity.
 """ + ANTI_HALLUCINATION_BLOCK
 
 HUNTER_HUMAN_PROMPT = """\
@@ -86,7 +88,7 @@ def create_hunter_agent(
             ]
         )
 
-    structured_llm = llm.with_structured_output(AuditFinding)
+    structured_llm = llm.with_structured_output(FindingsList)
     return prompt | structured_llm
 
 
@@ -97,7 +99,7 @@ def run_hunter(
     *,
     valid_files: Optional[List[str]] = None,
     prompt: Optional[ChatPromptTemplate] = None,
-) -> AuditFinding:
+) -> List[AuditFinding]:
     """Convenience function to run the Hunter agent synchronously.
 
     Args:
@@ -108,13 +110,14 @@ def run_hunter(
         prompt: Optional custom prompt template.
 
     Returns:
-        An ``AuditFinding`` with injection vulnerability details.
+        A list of ``AuditFinding`` objects with injection vulnerability details.
     """
     chain = create_hunter_agent(llm, prompt=prompt)
-    return chain.invoke(
+    result = chain.invoke(
         {
             "heatmap": str(heatmap),
             "code_context": code_context,
             "valid_files": format_file_inventory(valid_files or []),
         }
     )
+    return result.findings

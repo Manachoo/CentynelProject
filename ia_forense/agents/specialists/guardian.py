@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from ia_forense.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding, FindingsList
 from ia_forense.agents.prompts.anti_hallucination import (
     ANTI_HALLUCINATION_BLOCK,
     format_file_inventory,
@@ -45,6 +45,8 @@ issues (hardcoded credentials, obsolete algorithms, leaked secrets) that do not 
 involve a dynamic source-to-sink path. All other categories (Injection, Broken \
 Access Control, Race Condition, Trust Boundary) MUST include a verifiable \
 data_flow_trace. Do NOT report speculative or unanchored vulnerabilities.
+
+Report ALL vulnerabilities you detect, not only the most critical one. Order them by severity.
 """ + ANTI_HALLUCINATION_BLOCK
 
 GUARDIAN_HUMAN_PROMPT = """\
@@ -89,7 +91,7 @@ def create_guardian_agent(
             ]
         )
 
-    structured_llm = llm.with_structured_output(AuditFinding)
+    structured_llm = llm.with_structured_output(FindingsList)
     return prompt | structured_llm
 
 
@@ -100,7 +102,7 @@ def run_guardian(
     *,
     valid_files: Optional[List[str]] = None,
     prompt: Optional[ChatPromptTemplate] = None,
-) -> AuditFinding:
+) -> List[AuditFinding]:
     """Convenience function to run the Guardian agent synchronously.
 
     Args:
@@ -111,13 +113,14 @@ def run_guardian(
         prompt: Optional custom prompt template.
 
     Returns:
-        An ``AuditFinding`` with trust boundary violation details.
+        A list of ``AuditFinding`` objects with trust boundary violation details.
     """
     chain = create_guardian_agent(llm, prompt=prompt)
-    return chain.invoke(
+    result = chain.invoke(
         {
             "heatmap": str(heatmap),
             "code_context": code_context,
             "valid_files": format_file_inventory(valid_files or []),
         }
     )
+    return result.findings

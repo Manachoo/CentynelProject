@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from ia_forense.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding, FindingsList
 from ia_forense.agents.prompts.anti_hallucination import (
     ANTI_HALLUCINATION_BLOCK,
     format_file_inventory,
@@ -45,6 +45,8 @@ For every finding you produce, you MUST:
 
 If the vulnerability is purely speculative or you cannot demonstrate a \
 concrete attack path, DISCARD the finding.
+
+Report ALL vulnerabilities you detect, not only the most critical one. Order them by severity.
 """ + ANTI_HALLUCINATION_BLOCK
 
 INQUISITOR_HUMAN_PROMPT = """\
@@ -89,7 +91,7 @@ def create_inquisitor_agent(
             ]
         )
 
-    structured_llm = llm.with_structured_output(AuditFinding)
+    structured_llm = llm.with_structured_output(FindingsList)
     return prompt | structured_llm
 
 
@@ -100,7 +102,7 @@ def run_inquisitor(
     *,
     valid_files: Optional[List[str]] = None,
     prompt: Optional[ChatPromptTemplate] = None,
-) -> AuditFinding:
+) -> List[AuditFinding]:
     """Convenience function to run the Inquisitor agent synchronously.
 
     Args:
@@ -111,13 +113,14 @@ def run_inquisitor(
         prompt: Optional custom prompt template.
 
     Returns:
-        An ``AuditFinding`` with logic/access control vulnerability details.
+        A list of ``AuditFinding`` objects with logic/access control vulnerability details.
     """
     chain = create_inquisitor_agent(llm, prompt=prompt)
-    return chain.invoke(
+    result = chain.invoke(
         {
             "heatmap": str(heatmap),
             "code_context": code_context,
             "valid_files": format_file_inventory(valid_files or []),
         }
     )
+    return result.findings

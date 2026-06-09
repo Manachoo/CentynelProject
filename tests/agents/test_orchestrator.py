@@ -277,9 +277,9 @@ class TestOrchestratorEndToEnd:
         sample_findings,
     ):
         """Test that run_audit returns a state dict with a Markdown report."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]  # Duplicate
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]  # Duplicate
 
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
 
@@ -302,9 +302,9 @@ class TestOrchestratorEndToEnd:
         sample_findings,
     ):
         """Test that run_audit invokes all three specialist agents."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         run_audit(mock_llm, sample_heatmap, sample_code_context)
 
@@ -334,9 +334,9 @@ class TestOrchestratorEndToEnd:
     ):
         """Test that run_audit deduplicates findings in the final report."""
         # All specialists return the same finding (duplicates)
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[0]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[0]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
         report = result["report"]
@@ -359,9 +359,9 @@ class TestOrchestratorEndToEnd:
     ):
         """Test that run_audit sorts findings by blast_radius descending."""
         # Return findings with different blast radii
-        mock_guardian.return_value = sample_findings[1]  # blast_radius=Modular
-        mock_hunter.return_value = sample_findings[0]  # blast_radius=Systemic
-        mock_inquisitor.return_value = sample_findings[1]  # blast_radius=Modular
+        mock_guardian.return_value = [sample_findings[1]]  # blast_radius=Modular
+        mock_hunter.return_value = [sample_findings[0]]  # blast_radius=Systemic
+        mock_inquisitor.return_value = [sample_findings[1]]  # blast_radius=Modular
 
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
         report = result["report"]
@@ -386,13 +386,37 @@ class TestOrchestratorEndToEnd:
         sample_findings,
     ):
         """Test that run_audit accumulates all findings in the final state."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
 
         # findings should have 3 entries (one from each specialist)
+        assert "findings" in result
+        assert len(result["findings"]) == 3
+
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    def test_run_audit_variable_length_accumulation(
+        self,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_llm,
+        sample_heatmap,
+        sample_code_context,
+        sample_findings,
+    ):
+        """Test that run_audit correctly accumulates lists of variable lengths (0, 1, N)."""
+        # Guardian = 2, Hunter = 1, Inquisitor = 0
+        mock_guardian.return_value = [sample_findings[0], sample_findings[1]]
+        mock_hunter.return_value = [sample_findings[0]]
+        mock_inquisitor.return_value = []
+
+        result = run_audit(mock_llm, sample_heatmap, sample_code_context)
+
         assert "findings" in result
         assert len(result["findings"]) == 3
 
@@ -423,9 +447,9 @@ class TestOrchestratorEndToEnd:
             suggested_fix="No action needed.",
         )
 
-        mock_guardian.return_value = minimal_finding
-        mock_hunter.return_value = minimal_finding
-        mock_inquisitor.return_value = minimal_finding
+        mock_guardian.return_value = [minimal_finding]
+        mock_hunter.return_value = [minimal_finding]
+        mock_inquisitor.return_value = [minimal_finding]
 
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
 
@@ -450,9 +474,9 @@ class TestOrchestratorGraphExecution:
         sample_findings,
     ):
         """Test that the graph executes all nodes in the correct order."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         compiled = compile_orchestrator(mock_llm)
 
@@ -484,9 +508,9 @@ class TestOrchestratorGraphExecution:
         sample_findings,
     ):
         """Test that state transitions follow the expected topology."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         compiled = compile_orchestrator(mock_llm)
 
@@ -518,9 +542,9 @@ class TestOrchestratorGraphExecution:
         sample_findings,
     ):
         """Test that the graph continues even if one specialist fails."""
-        mock_guardian.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.side_effect = RuntimeError("LLM API error")
-        mock_inquisitor.return_value = sample_findings[1]
+        mock_inquisitor.return_value = [sample_findings[1]]
 
         compiled = compile_orchestrator(mock_llm)
 
@@ -553,9 +577,9 @@ class TestOnNodeCompleteCallback:
         sample_findings,
     ):
         """Callback should fire once per node (guardian, hunter, inquisitor, synthesize)."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         callback = Mock()
         run_audit(
@@ -583,9 +607,9 @@ class TestOnNodeCompleteCallback:
         sample_findings,
     ):
         """Each callback invocation should receive (node_name, result_dict)."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         callback = Mock()
         run_audit(
@@ -617,9 +641,9 @@ class TestOnNodeCompleteCallback:
         sample_findings,
     ):
         """Without on_node_complete, run_audit should work normally (backward compat)."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         # No callback — must not raise
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
@@ -639,9 +663,9 @@ class TestOnNodeCompleteCallback:
         sample_findings,
     ):
         """Explicitly passing None should behave the same as omitting the parameter."""
-        mock_guardian.return_value = sample_findings[0]
-        mock_hunter.return_value = sample_findings[1]
-        mock_inquisitor.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
 
         result = run_audit(
             mock_llm, sample_heatmap, sample_code_context,
@@ -676,9 +700,9 @@ class TestOnNodeCompleteCallback:
         sample_findings,
     ):
         """Callback should fire even when a specialist fails (it returns empty findings)."""
-        mock_guardian.return_value = sample_findings[0]
+        mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.side_effect = RuntimeError("LLM error")
-        mock_inquisitor.return_value = sample_findings[1]
+        mock_inquisitor.return_value = [sample_findings[1]]
 
         callback = Mock()
         run_audit(

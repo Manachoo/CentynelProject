@@ -182,6 +182,51 @@ class TestDeduplication:
         assert result[0].blast_radius == "Systemic"
         assert result[0].start_line == 42
 
+    def test_deduplicate_scale_15_findings_with_duplicates(self, sample_findings):
+        """Test deduplication scale with 15 findings containing 3 duplicates."""
+        base_finding = sample_findings[0]
+        findings = []
+        # Create 12 unique findings
+        for i in range(12):
+            findings.append(AuditFinding(
+                file_path=f"src/file_{i}.py",
+                start_line=10,
+                end_line=15,
+                category="Injection",
+                severity="Critical",
+                blast_radius="Isolated",
+                issue_title=f"Injection {i}",
+                data_flow_trace="1. source",
+                proof_of_concept="poc",
+                evidence="evidence",
+                suggested_fix="fix"
+            ))
+        
+        # Add 3 duplicates (same file_path, start_line, category as the first 3)
+        for i in range(3):
+            findings.append(AuditFinding(
+                file_path=f"src/file_{i}.py",
+                start_line=10,
+                end_line=15,
+                category="Injection",
+                severity="Critical",
+                blast_radius="Systemic",  # higher blast radius
+                issue_title=f"Duplicate {i}",
+                data_flow_trace="1. source",
+                proof_of_concept="poc",
+                evidence="evidence",
+                suggested_fix="fix"
+            ))
+            
+        result = deduplicate(findings)
+        
+        # Total findings was 15, with 3 duplicates, should result in 12 unique
+        assert len(result) == 12
+        # The ones kept should have the higher blast radius
+        for i in range(3):
+            dup = next(f for f in result if f.file_path == f"src/file_{i}.py")
+            assert dup.blast_radius == "Systemic"
+
 
 class TestSortByBlastRadius:
     """Tests for the sort_by_blast_radius function."""

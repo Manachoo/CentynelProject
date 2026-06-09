@@ -4,7 +4,7 @@ Tests the Guardian, Hunter, and Inquisitor agents with mocked LLM outputs
 to verify structured output mapping and error handling.
 """
 
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from langchain_core.language_models import BaseChatModel
@@ -31,7 +31,7 @@ from ia_forense.agents.prompts.anti_hallucination import (
     ANTI_HALLUCINATION_BLOCK,
     format_file_inventory,
 )
-from ia_forense.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding, FindingsList
 
 
 def _make_valid_finding(vuln_type="Injection", severity="Critical", blast_radius="Systemic"):
@@ -84,9 +84,9 @@ class TestGuardianAgent:
     """Tests for the Guardian specialist agent."""
 
     def test_create_guardian_agent_calls_structured_output(self, mock_llm):
-        """Test that create_guardian_agent binds AuditFinding schema."""
+        """Test that create_guardian_agent binds FindingsList schema."""
         create_guardian_agent(mock_llm)
-        mock_llm.with_structured_output.assert_called_once_with(AuditFinding)
+        mock_llm.with_structured_output.assert_called_once_with(FindingsList)
 
     def test_guardian_agent_with_custom_prompt(self, mock_llm):
         """Test Guardian agent with a custom prompt template."""
@@ -100,30 +100,75 @@ class TestGuardianAgent:
         chain = create_guardian_agent(mock_llm, prompt=custom_prompt)
         assert chain is not None
 
+    @pytest.mark.parametrize("num_findings", [0, 1, 3])
+    @patch("ia_forense.agents.specialists.guardian.create_guardian_agent")
+    def test_run_guardian_unwraps_findings_list(self, mock_create, num_findings):
+        """Test run_guardian unwraps the FindingsList returned by the chain."""
+        findings = [_make_valid_finding() for _ in range(num_findings)]
+        mock_findings_list = FindingsList(findings=findings)
+        
+        mock_chain = Mock()
+        mock_chain.invoke.return_value = mock_findings_list
+        mock_create.return_value = mock_chain
+        
+        result = run_guardian(Mock(), {}, "context")
+        assert result == findings
+        assert len(result) == num_findings
+
 
 class TestHunterAgent:
     """Tests for the Hunter specialist agent."""
 
     def test_create_hunter_agent_calls_structured_output(self, mock_llm):
-        """Test that create_hunter_agent binds AuditFinding schema."""
+        """Test that create_hunter_agent binds FindingsList schema."""
         create_hunter_agent(mock_llm)
-        mock_llm.with_structured_output.assert_called_with(AuditFinding)
+        mock_llm.with_structured_output.assert_called_with(FindingsList)
+
+    @pytest.mark.parametrize("num_findings", [0, 1, 3])
+    @patch("ia_forense.agents.specialists.hunter.create_hunter_agent")
+    def test_run_hunter_unwraps_findings_list(self, mock_create, num_findings):
+        """Test run_hunter unwraps the FindingsList returned by the chain."""
+        findings = [_make_valid_finding() for _ in range(num_findings)]
+        mock_findings_list = FindingsList(findings=findings)
+        
+        mock_chain = Mock()
+        mock_chain.invoke.return_value = mock_findings_list
+        mock_create.return_value = mock_chain
+        
+        result = run_hunter(Mock(), {}, "context")
+        assert result == findings
+        assert len(result) == num_findings
 
 
 class TestInquisitorAgent:
     """Tests for the Inquisitor specialist agent."""
 
     def test_create_inquisitor_agent_calls_structured_output(self, mock_llm):
-        """Test that create_inquisitor_agent binds AuditFinding schema."""
+        """Test that create_inquisitor_agent binds FindingsList schema."""
         create_inquisitor_agent(mock_llm)
-        mock_llm.with_structured_output.assert_called_with(AuditFinding)
+        mock_llm.with_structured_output.assert_called_with(FindingsList)
+
+    @pytest.mark.parametrize("num_findings", [0, 1, 3])
+    @patch("ia_forense.agents.specialists.inquisitor.create_inquisitor_agent")
+    def test_run_inquisitor_unwraps_findings_list(self, mock_create, num_findings):
+        """Test run_inquisitor unwraps the FindingsList returned by the chain."""
+        findings = [_make_valid_finding() for _ in range(num_findings)]
+        mock_findings_list = FindingsList(findings=findings)
+        
+        mock_chain = Mock()
+        mock_chain.invoke.return_value = mock_findings_list
+        mock_create.return_value = mock_chain
+        
+        result = run_inquisitor(Mock(), {}, "context")
+        assert result == findings
+        assert len(result) == num_findings
 
 
 class TestAgentStructuredOutput:
     """Tests for structured output validation across all agents."""
 
     def test_all_agents_use_same_schema(self):
-        """Verify all three agents use the AuditFinding schema."""
+        """Verify all three agents use the FindingsList schema."""
         llm = Mock(spec=BaseChatModel)
         mock_structured_llm = Mock()
         llm.with_structured_output.return_value = mock_structured_llm
@@ -132,10 +177,10 @@ class TestAgentStructuredOutput:
         create_hunter_agent(llm)
         create_inquisitor_agent(llm)
 
-        # All three should have called with_structured_output with AuditFinding
+        # All three should have called with_structured_output with FindingsList
         assert llm.with_structured_output.call_count == 3
         for call in llm.with_structured_output.call_args_list:
-            assert call[0][0] == AuditFinding
+            assert call[0][0] == FindingsList
 
     def test_agent_chain_is_runnable_sequence(self, mock_llm):
         """Test that agents produce a RunnableSequence (prompt | structured_llm)."""
