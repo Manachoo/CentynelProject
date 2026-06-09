@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Categories that are static/configuration issues — no dynamic source-to-sink trace needed.
@@ -58,3 +58,11 @@ class AuditFinding(BaseModel):
                 f"Only {sorted(DATA_FLOW_TRACE_EXEMPT_CATEGORIES)} are exempt."
             )
         return self
+
+
+class FindingsList(BaseModel):
+    """Wrapper for LLM structured output returning multiple findings."""
+    findings: List[AuditFinding] = Field(
+        default_factory=list,
+        description="All detected vulnerabilities, ordered by severity (Critical first)."
+    )

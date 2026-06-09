@@ -1,6 +1,6 @@
 import pytest
 from pydantic import ValidationError
-from ia_forense.models.schema import AuditFinding, _PLACEHOLDER_BLOCKLIST
+from ia_forense.models.schema import AuditFinding, FindingsList, _PLACEHOLDER_BLOCKLIST
 
 def test_audit_finding_valid():
     finding = AuditFinding(
@@ -246,3 +246,52 @@ class TestMinLengthEnforcement:
             **self.BASE,
         )
         assert finding.issue_title == "SQL"
+
+
+# ---------------------------------------------------------------------------
+# FindingsList tests
+# ---------------------------------------------------------------------------
+
+class TestFindingsList:
+    """Verify FindingsList wrapper model."""
+
+    BASE = {
+        "file_path": "src/app.py",
+        "start_line": 10,
+        "end_line": 15,
+        "category": "Data Leak",
+        "severity": "Critical",
+        "blast_radius": "Systemic",
+        "data_flow_trace": None,
+        "proof_of_concept": "Attacker does X to exploit.",
+        "evidence": "Technical explanation here.",
+        "suggested_fix": "Use parameterized queries.",
+        "issue_title": "Leak of API keys",
+    }
+
+    def test_findings_list_empty(self):
+        """Validates with 0 findings."""
+        findings_list = FindingsList(findings=[])
+        assert len(findings_list.findings) == 0
+
+    def test_findings_list_one_finding(self):
+        """Validates with 1 finding."""
+        finding = AuditFinding(**self.BASE)
+        findings_list = FindingsList(findings=[finding])
+        assert len(findings_list.findings) == 1
+        assert findings_list.findings[0].issue_title == "Leak of API keys"
+
+    def test_findings_list_multiple_findings(self):
+        """Validates with N findings."""
+        finding1 = AuditFinding(**self.BASE)
+        finding2 = AuditFinding(
+            **{**self.BASE, "issue_title": "Another leak"}
+        )
+        findings_list = FindingsList(findings=[finding1, finding2])
+        assert len(findings_list.findings) == 2
+        assert findings_list.findings[1].issue_title == "Another leak"
+
+    def test_findings_list_rejects_invalid_inner(self):
+        """Rejects invalid inner AuditFinding items."""
+        with pytest.raises(ValidationError):
+            FindingsList(findings=[{"invalid": "data"}])
