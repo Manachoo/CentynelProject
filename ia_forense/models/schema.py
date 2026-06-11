@@ -66,3 +66,23 @@ class FindingsList(BaseModel):
         default_factory=list,
         description="All detected vulnerabilities, ordered by severity (Critical first)."
     )
+
+
+class ThreatModel(BaseModel):
+    """High-level threat model of the codebase to guide specialists."""
+    attack_surfaces: List[str] = Field(
+        default_factory=list,
+        description="Top 5-7 entry points or attack surfaces (e.g., API, Auth)."
+    )
+    technology_risks: List[str] = Field(
+        default_factory=list,
+        description="Inherent risks in the identified technology stack."
+    )
+    structural_weaknesses: List[str] = Field(
+        default_factory=list,
+        description="Architectural patterns that might lead to vulnerabilities."
+    )
+    recommended_focus_areas: List[str] = Field(
+        default_factory=list,
+        description="Guidance for specialists on where to look closely."
+    )

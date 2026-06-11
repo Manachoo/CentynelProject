@@ -35,6 +35,7 @@ def _make_progress_callback(quiet: bool, verbose: bool, console: Console):
         return None
 
     _NODE_LABELS = {
+        "threat_modeling": "Threat modeling complete",
         "guardian": "Guardian analysis complete",
         "hunter": "Hunter analysis complete",
         "inquisitor": "Inquisitor analysis complete",

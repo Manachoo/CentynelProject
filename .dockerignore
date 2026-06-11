@@ -1,13 +1,73 @@
-__pycache__
-*.pyc
-*.pyo
-.git
+# ── Docker ignore ─────────────────────────────────────────────────
+# Everything that should NEVER end up in a Docker image.
+# Context size directly affects build speed and image size.
+
+# ── Git ──────────────────────────────────────────────────────────
+.git/
 .gitignore
+.gitattributes
+
+# ── Python ───────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+.eggs/
+dist/
+build/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+*.pyo
+
+# ── Virtual environments ─────────────────────────────────────────
+.venv/
+venv/
+env/
+.conda/
+
+# ── Node (GitNexus, frontend) ────────────────────────────────────
+**/node_modules/
+GitNexus/
+frontend/
+
+# ── Legacy code ──────────────────────────────────────────────────
+_legacy/
+motor-ia/
+backend/
+auditoria-multi-agente/
+
+# ── Development artifacts ────────────────────────────────────────
+.ia-forense/
+.atl/
+temps/
+docs/
+infra/
+vulnerable-app/
+*.md           # Except README.md (needed by pyproject.toml)
+!README.md
+
+# ── Tests (exclude from production images) ───────────────────────
+tests/
+
+# ── Docker / Compose ─────────────────────────────────────────────
+docker-compose.yml
+Dockerfile*
+.dockerignore
 .env
-.venv
-venv
-tests
-_legacy
-*.egg-info
-.mypy_cache
-.pytest_cache
+.env.example
+
+# ── IDE / Editor ─────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── OS ───────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db

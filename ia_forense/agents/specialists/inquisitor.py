@@ -16,6 +16,7 @@ from ia_forense.agents.prompts.anti_hallucination import (
     ANTI_HALLUCINATION_BLOCK,
     format_file_inventory,
 )
+from ia_forense.agents.orchestrator.threat_model import format_threat_model
 
 INQUISITOR_SYSTEM_PROMPT = """\
 You are Inquisidor, a specialist security agent focused on logic, state, \
@@ -61,6 +62,8 @@ and access control vulnerabilities.
 
 {valid_files}
 
+{threat_model}
+
 Return your findings as a list of AuditFinding objects. Each finding must \
 include a data_flow_trace showing the vulnerable code path, a logical proof \
 of concept describing the attack scenario, and a blast_radius score ('Isolated', 'Modular', or 'Systemic').
@@ -101,6 +104,7 @@ def run_inquisitor(
     code_context: str,
     *,
     valid_files: Optional[List[str]] = None,
+    threat_model: Optional[Dict[str, Any]] = None,
     prompt: Optional[ChatPromptTemplate] = None,
 ) -> List[AuditFinding]:
     """Convenience function to run the Inquisitor agent synchronously.
@@ -110,6 +114,7 @@ def run_inquisitor(
         heatmap: SAST heat map dictionary from the ingestion pipeline.
         code_context: Source code context string to analyze.
         valid_files: Optional list of valid file paths for anti-hallucination.
+        threat_model: Optional threat model dict for prompt augmentation.
         prompt: Optional custom prompt template.
 
     Returns:
@@ -121,6 +126,7 @@ def run_inquisitor(
             "heatmap": str(heatmap),
             "code_context": code_context,
             "valid_files": format_file_inventory(valid_files or []),
+            "threat_model": format_threat_model(threat_model or {}),
         }
     )
     return result.findings

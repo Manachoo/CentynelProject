@@ -1,7 +1,0 @@
-1. Para el Guardián (Inspector de Fronteras): Si el Guardián audita un proyecto que no usa esquemas estrictos de validación (como Pydantic) y sanitiza los inputs manualmente con funciones propias o condicionales if/else, ¿cómo determinará si la frontera de confianza es segura sin arrojar falsos positivos por 'falta de esquema'?
-
-2. Para el Cazador (Rastreador de Inyecciones): Sabiendo que un flujo de datos puede saltar por múltiples archivos (ej. de un Router a un Controller, luego a un Service y finalmente a un Repository), ¿qué estrategia exacta de navegación usará el Cazador (mediante herramientas MCP/GitNexus) para seguir el 'data_flow_trace' sin tener que cargar todo el repositorio en su contexto?
-
-3. Para el Inquisidor (Auditor de Lógica y Estado): Los fallos de lógica de negocio e IDOR dependen 100% del contexto del dominio. ¿Cómo hará el Inquisidor para inferir la matriz de roles y permisos esperada de la aplicación antes de juzgar si un acceso es una vulnerabilidad o una funcionalidad legítima?
-
-4. Para el Sintetizador (Arquitecto del Reporte): La deduplicación basada solo en 'la misma línea' fallará si el Guardián y el Cazador reportan distintos puntos del mismo flujo vulnerable. ¿Qué heurística usará el Sintetizador para darse cuenta de que dos reportes en líneas o archivos diferentes pertenecen exactamente a la misma vulnerabilidad raíz y deben ser fusionados?

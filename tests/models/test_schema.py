@@ -1,6 +1,6 @@
 import pytest
 from pydantic import ValidationError
-from ia_forense.models.schema import AuditFinding, FindingsList, _PLACEHOLDER_BLOCKLIST
+from ia_forense.models.schema import AuditFinding, FindingsList, ThreatModel, _PLACEHOLDER_BLOCKLIST
 
 def test_audit_finding_valid():
     finding = AuditFinding(
@@ -295,3 +295,52 @@ class TestFindingsList:
         """Rejects invalid inner AuditFinding items."""
         with pytest.raises(ValidationError):
             FindingsList(findings=[{"invalid": "data"}])
+
+
+# ---------------------------------------------------------------------------
+# ThreatModel tests
+# ---------------------------------------------------------------------------
+
+class TestThreatModel:
+    """Verify ThreatModel schema validation."""
+
+    def test_valid_complete_threat_model(self):
+        """Valid input with all fields produces correct ThreatModel."""
+        tm = ThreatModel(
+            attack_surfaces=["API", "Auth", "Database", "File Upload", "Config"],
+            technology_risks=["SQL injection risk in raw queries"],
+            structural_weaknesses=["Monolithic architecture"],
+            recommended_focus_areas=["Authentication layer", "Input validation"],
+        )
+        assert len(tm.attack_surfaces) == 5
+        assert len(tm.technology_risks) == 1
+        assert len(tm.structural_weaknesses) == 1
+        assert len(tm.recommended_focus_areas) == 2
+
+    def test_minimal_threat_model_with_one_surface(self):
+        """Minimal input with 1 attack surface passes validation."""
+        tm = ThreatModel(attack_surfaces=["API"])
+        assert len(tm.attack_surfaces) == 1
+        assert tm.technology_risks == []
+        assert tm.structural_weaknesses == []
+        assert tm.recommended_focus_areas == []
+
+    def test_empty_threat_model_is_valid(self):
+        """Empty ThreatModel with all empty lists is valid."""
+        tm = ThreatModel()
+        assert tm.attack_surfaces == []
+        assert tm.technology_risks == []
+        assert tm.structural_weaknesses == []
+        assert tm.recommended_focus_areas == []
+
+    def test_model_dump_produces_dict(self):
+        """model_dump() produces a dict with all expected keys."""
+        tm = ThreatModel(
+            attack_surfaces=["Auth"],
+            technology_risks=["JWT weakness"],
+            structural_weaknesses=["No rate limiting"],
+            recommended_focus_areas=["Session management"],
+        )
+        d = tm.model_dump()
+        assert isinstance(d, dict)
+        assert set(d.keys()) == {"attack_surfaces", "technology_risks", "structural_weaknesses", "recommended_focus_areas"}

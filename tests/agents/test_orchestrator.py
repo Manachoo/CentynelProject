@@ -17,15 +17,20 @@ from ia_forense.agents.orchestrator.graph import (
     run_audit,
     _synthesize_node,
 )
-from ia_forense.models.schema import AuditFinding
+from ia_forense.models.schema import AuditFinding, FindingsList
 
 
 @pytest.fixture
 def mock_llm():
-    """Create a mock LLM for testing."""
+    """Create a mock LLM for testing.
+
+    The structured output mock returns an empty FindingsList by default,
+    which triggers the deterministic fallback in semantic dedup.
+    """
     llm = Mock(spec=BaseChatModel)
     mock_structured_llm = Mock()
     llm.with_structured_output.return_value = mock_structured_llm
+    mock_structured_llm.invoke.return_value = FindingsList(findings=[])
     return llm
 
 
@@ -123,8 +128,8 @@ class TestOrchestratorGraphStructure:
 class TestOrchestratorFanOut:
     """Tests for the fan-out logic that launches specialists in parallel."""
 
-    def test_fan_out_edges_from_start(self, mock_llm):
-        """Test that START connects to all three specialist nodes."""
+    def test_start_connects_to_threat_modeling(self, mock_llm):
+        """Test that START connects to threat_modeling node."""
         from langgraph.graph import START
 
         graph = build_orchestrator_graph(mock_llm)
@@ -135,12 +140,23 @@ class TestOrchestratorFanOut:
         ]
 
         target_nodes = {edge[1] for edge in start_edges}
+        assert "threat_modeling" in target_nodes
+
+    def test_threat_modeling_fans_out_to_specialists(self, mock_llm):
+        """Test that threat_modeling connects to all three specialist nodes."""
+        graph = build_orchestrator_graph(mock_llm)
+
+        tm_edges = [
+            edge for edge in graph.edges if edge[0] == "threat_modeling"
+        ]
+
+        target_nodes = {edge[1] for edge in tm_edges}
         assert "guardian" in target_nodes
         assert "hunter" in target_nodes
         assert "inquisitor" in target_nodes
 
-    def test_all_specialists_launched_from_start(self, mock_llm):
-        """Test that all three specialists are launched from START (parallel execution)."""
+    def test_all_specialists_launched_from_threat_modeling(self, mock_llm):
+        """Test that all three specialists are launched from threat_modeling (parallel execution)."""
         from langgraph.graph import START
 
         graph = build_orchestrator_graph(mock_llm)
@@ -149,12 +165,18 @@ class TestOrchestratorFanOut:
         # Get the graph structure
         graph_dict = compiled.get_graph()
 
-        # Verify START has edges to all three specialists
-        outgoing_edges = [
+        # Verify START has edge to threat_modeling
+        start_edges = [
             edge for edge in graph_dict.edges if edge.source == START
         ]
+        start_targets = {edge.target for edge in start_edges}
+        assert "threat_modeling" in start_targets
 
-        targets = {edge.target for edge in outgoing_edges}
+        # Verify threat_modeling has edges to all three specialists
+        tm_edges = [
+            edge for edge in graph_dict.edges if edge.source == "threat_modeling"
+        ]
+        targets = {edge.target for edge in tm_edges}
         assert len(targets) == 3
         assert targets == {"guardian", "hunter", "inquisitor"}
 
@@ -263,6 +285,7 @@ class TestOrchestratorStateManagement:
 class TestOrchestratorEndToEnd:
     """End-to-end tests for the orchestrator pipeline."""
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -271,12 +294,14 @@ class TestOrchestratorEndToEnd:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Test that run_audit returns a state dict with a Markdown report."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]  # Duplicate
@@ -288,6 +313,7 @@ class TestOrchestratorEndToEnd:
         assert "# Security Audit Report" in result["report"]
         assert len(result["report"]) > 0
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -296,29 +322,35 @@ class TestOrchestratorEndToEnd:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Test that run_audit invokes all three specialist agents."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]
 
         run_audit(mock_llm, sample_heatmap, sample_code_context)
 
-        # Verify all specialists were called
+        # Verify all specialists were called with threat_model kwarg
         mock_guardian.assert_called_once_with(
-            mock_llm, sample_heatmap, sample_code_context, valid_files=[]
+            mock_llm, sample_heatmap, sample_code_context,
+            valid_files=[], threat_model={},
         )
         mock_hunter.assert_called_once_with(
-            mock_llm, sample_heatmap, sample_code_context, valid_files=[]
+            mock_llm, sample_heatmap, sample_code_context,
+            valid_files=[], threat_model={},
         )
         mock_inquisitor.assert_called_once_with(
-            mock_llm, sample_heatmap, sample_code_context, valid_files=[]
+            mock_llm, sample_heatmap, sample_code_context,
+            valid_files=[], threat_model={},
         )
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -327,6 +359,7 @@ class TestOrchestratorEndToEnd:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
@@ -334,6 +367,7 @@ class TestOrchestratorEndToEnd:
     ):
         """Test that run_audit deduplicates findings in the final report."""
         # All specialists return the same finding (duplicates)
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[0]]
         mock_inquisitor.return_value = [sample_findings[0]]
@@ -344,6 +378,7 @@ class TestOrchestratorEndToEnd:
         # Report should mention deduplication
         assert "after deduplication from 3 raw" in report
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -352,6 +387,7 @@ class TestOrchestratorEndToEnd:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
@@ -359,6 +395,7 @@ class TestOrchestratorEndToEnd:
     ):
         """Test that run_audit sorts findings by blast_radius descending."""
         # Return findings with different blast radii
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[1]]  # blast_radius=Modular
         mock_hunter.return_value = [sample_findings[0]]  # blast_radius=Systemic
         mock_inquisitor.return_value = [sample_findings[1]]  # blast_radius=Modular
@@ -372,6 +409,7 @@ class TestOrchestratorEndToEnd:
 
         assert sqli_pos < idor_pos
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -380,12 +418,14 @@ class TestOrchestratorEndToEnd:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Test that run_audit accumulates all findings in the final state."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]
@@ -396,6 +436,7 @@ class TestOrchestratorEndToEnd:
         assert "findings" in result
         assert len(result["findings"]) == 3
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -404,6 +445,7 @@ class TestOrchestratorEndToEnd:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
@@ -411,6 +453,7 @@ class TestOrchestratorEndToEnd:
     ):
         """Test that run_audit correctly accumulates lists of variable lengths (0, 1, N)."""
         # Guardian = 2, Hunter = 1, Inquisitor = 0
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0], sample_findings[1]]
         mock_hunter.return_value = [sample_findings[0]]
         mock_inquisitor.return_value = []
@@ -420,6 +463,7 @@ class TestOrchestratorEndToEnd:
         assert "findings" in result
         assert len(result["findings"]) == 3
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -428,11 +472,13 @@ class TestOrchestratorEndToEnd:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
     ):
         """Test that run_audit handles minimal valid findings."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         minimal_finding = AuditFinding(
             file_path="test.py",
             start_line=1,
@@ -460,6 +506,7 @@ class TestOrchestratorEndToEnd:
 class TestOrchestratorGraphExecution:
     """Tests for graph execution and state transitions."""
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -468,12 +515,14 @@ class TestOrchestratorGraphExecution:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Test that the graph executes all nodes in the correct order."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]
@@ -483,6 +532,7 @@ class TestOrchestratorGraphExecution:
         final_state = compiled.invoke({
             "heatmap": sample_heatmap,
             "code_context": sample_code_context,
+            "threat_model": {},
             "findings": [],
             "report": "",
         })
@@ -494,6 +544,7 @@ class TestOrchestratorGraphExecution:
         # Verify findings were accumulated
         assert len(final_state["findings"]) == 3
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -502,12 +553,14 @@ class TestOrchestratorGraphExecution:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Test that state transitions follow the expected topology."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]
@@ -517,6 +570,7 @@ class TestOrchestratorGraphExecution:
         final_state = compiled.invoke({
             "heatmap": sample_heatmap,
             "code_context": sample_code_context,
+            "threat_model": {},
             "findings": [],
             "report": "",
         })
@@ -528,6 +582,7 @@ class TestOrchestratorGraphExecution:
         assert final_state["report"] != ""
         assert "# Security Audit Report" in final_state["report"]
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -536,12 +591,14 @@ class TestOrchestratorGraphExecution:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Test that the graph continues even if one specialist fails."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.side_effect = RuntimeError("LLM API error")
         mock_inquisitor.return_value = [sample_findings[1]]
@@ -551,6 +608,7 @@ class TestOrchestratorGraphExecution:
         final_state = compiled.invoke({
             "heatmap": sample_heatmap,
             "code_context": sample_code_context,
+            "threat_model": {},
             "findings": [],
             "report": "",
         })
@@ -563,6 +621,7 @@ class TestOrchestratorGraphExecution:
 class TestOnNodeCompleteCallback:
     """Tests for the optional on_node_complete progress callback."""
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -571,12 +630,14 @@ class TestOnNodeCompleteCallback:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
-        """Callback should fire once per node (guardian, hunter, inquisitor, synthesize)."""
+        """Callback should fire once per node (threat_modeling, guardian, hunter, inquisitor, synthesize)."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]
@@ -587,12 +648,13 @@ class TestOnNodeCompleteCallback:
             on_node_complete=callback,
         )
 
-        # 3 specialists + 1 synthesize = 4 calls
-        assert callback.call_count == 4
+        # threat_modeling + 3 specialists + 1 synthesize = 5 calls
+        assert callback.call_count == 5
 
         called_nodes = {call.args[0] for call in callback.call_args_list}
-        assert called_nodes == {"guardian", "hunter", "inquisitor", "synthesize"}
+        assert called_nodes == {"threat_modeling", "guardian", "hunter", "inquisitor", "synthesize"}
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -601,12 +663,14 @@ class TestOnNodeCompleteCallback:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Each callback invocation should receive (node_name, result_dict)."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]
@@ -627,6 +691,7 @@ class TestOnNodeCompleteCallback:
         assert len(synthesize_calls) == 1
         assert "report" in synthesize_calls[0].args[1]
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -635,12 +700,14 @@ class TestOnNodeCompleteCallback:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Without on_node_complete, run_audit should work normally (backward compat)."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]
@@ -649,6 +716,7 @@ class TestOnNodeCompleteCallback:
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
         assert "report" in result
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -657,12 +725,14 @@ class TestOnNodeCompleteCallback:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Explicitly passing None should behave the same as omitting the parameter."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.return_value = [sample_findings[1]]
         mock_inquisitor.return_value = [sample_findings[0]]
@@ -686,6 +756,7 @@ class TestOnNodeCompleteCallback:
         compiled = compile_orchestrator(mock_llm, on_node_complete=callback)
         assert compiled is not None
 
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
     @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
@@ -694,12 +765,14 @@ class TestOnNodeCompleteCallback:
         mock_inquisitor,
         mock_hunter,
         mock_guardian,
+        mock_threat_modeling,
         mock_llm,
         sample_heatmap,
         sample_code_context,
         sample_findings,
     ):
         """Callback should fire even when a specialist fails (it returns empty findings)."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
         mock_guardian.return_value = [sample_findings[0]]
         mock_hunter.side_effect = RuntimeError("LLM error")
         mock_inquisitor.return_value = [sample_findings[1]]
@@ -710,8 +783,8 @@ class TestOnNodeCompleteCallback:
             on_node_complete=callback,
         )
 
-        # All 4 nodes still execute (hunter returns empty findings on failure)
-        assert callback.call_count == 4
+        # All 5 nodes still execute (hunter returns empty findings on failure)
+        assert callback.call_count == 5
         hunter_calls = [c for c in callback.call_args_list if c.args[0] == "hunter"]
         assert len(hunter_calls) == 1
         assert hunter_calls[0].args[1] == {"findings": []}
