@@ -13,7 +13,7 @@ from typing import Annotated, Any, Callable, Dict, List, Optional
 
 from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END, START, StateGraph
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 
 from ia_forense.agents.specialists.guardian import run_guardian
 from ia_forense.agents.specialists.hunter import run_hunter
@@ -48,6 +48,11 @@ class OrchestratorState(TypedDict):
     threat_model: Dict[str, Any]
     findings: Annotated[List[AuditFinding], add]
     report: str
+    # GitNexus integration fields (optional — set by index_with_gitnexus node)
+    repo_path: NotRequired[Optional[str]]
+    gitnexus_available: NotRequired[bool]
+    degraded: NotRequired[bool]
+    degraded_reason: NotRequired[Optional[str]]
 
 
 def _run_threat_modeling_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from pydantic import ValidationError
 from ia_forense.models.schema import AuditFinding, FindingsList, ThreatModel, _PLACEHOLDER_BLOCKLIST
@@ -344,3 +346,53 @@ class TestThreatModel:
         d = tm.model_dump()
         assert isinstance(d, dict)
         assert set(d.keys()) == {"attack_surfaces", "technology_risks", "structural_weaknesses", "recommended_focus_areas"}
+
+
+# ---------------------------------------------------------------------------
+# Optional blast_radius tests (GitNexus integration)
+# ---------------------------------------------------------------------------
+
+class TestOptionalBlastRadius:
+    """Verify blast_radius is optional — can be omitted or None in fallback mode."""
+
+    BASE = {
+        "file_path": "src/app.py",
+        "start_line": 10,
+        "end_line": 15,
+        "category": "Data Leak",
+        "severity": "Critical",
+        "data_flow_trace": None,
+        "issue_title": "Leaked API key in config",
+        "proof_of_concept": "Attacker reads config file.",
+        "evidence": "API key hardcoded in config.py.",
+        "suggested_fix": "Use environment variables.",
+    }
+
+    def test_blast_radius_omitted_defaults_to_none(self):
+        """AuditFinding without blast_radius defaults to None."""
+        finding = AuditFinding(**self.BASE)
+        assert finding.blast_radius is None
+
+    def test_blast_radius_explicit_none(self):
+        """AuditFinding with blast_radius=None is valid."""
+        finding = AuditFinding(blast_radius=None, **self.BASE)
+        assert finding.blast_radius is None
+
+    def test_blast_radius_with_value(self):
+        """AuditFinding with a valid blast_radius value is accepted."""
+        finding = AuditFinding(blast_radius="Systemic", **self.BASE)
+        assert finding.blast_radius == "Systemic"
+
+    def test_serialization_roundtrip_with_blast_radius(self):
+        """Serialization roundtrip preserves blast_radius when set."""
+        finding = AuditFinding(blast_radius="Modular", **self.BASE)
+        data = json.loads(finding.model_dump_json())
+        restored = AuditFinding.model_validate(data)
+        assert restored.blast_radius == "Modular"
+
+    def test_serialization_roundtrip_without_blast_radius(self):
+        """Serialization roundtrip preserves blast_radius=None when omitted."""
+        finding = AuditFinding(**self.BASE)
+        data = json.loads(finding.model_dump_json())
+        restored = AuditFinding.model_validate(data)
+        assert restored.blast_radius is None

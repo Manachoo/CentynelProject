@@ -17,7 +17,10 @@ class AuditFinding(BaseModel):
     end_line: int = Field(description="Línea final del bloque de código vulnerable (permite reemplazo exacto futuro)")
     category: Literal["Injection", "Broken Access Control", "Cryptographic Failure", "Data Leak", "Race Condition", "Trust Boundary"]
     severity: Literal["Critical", "Warning", "Suggestion"]
-    blast_radius: Literal["Isolated", "Modular", "Systemic"]
+    blast_radius: Optional[Literal["Isolated", "Modular", "Systemic"]] = Field(
+        default=None,
+        description="Impact scope of the finding. Populated by GitNexus impact analysis; None in degraded/fallback mode."
+    )
     issue_title: str = Field(min_length=3, description="Título corto y preciso del problema")
     
     # Sistema Anti-Alucinación (Condicional)
