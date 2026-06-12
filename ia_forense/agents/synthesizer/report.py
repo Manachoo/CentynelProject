@@ -255,6 +255,8 @@ def generate_report(
     findings: List[AuditFinding],
     *,
     llm: Optional[BaseChatModel] = None,
+    degraded: bool = False,
+    degraded_reason: Optional[str] = None,
 ) -> str:
     """Generate a Markdown security audit report from raw findings.
 
@@ -262,11 +264,14 @@ def generate_report(
     1. Deduplicates findings (semantic if *llm* provided, deterministic otherwise).
     2. Sorts by blast_radius descending.
     3. Formats each finding with data flow trace, PoC, and remediation.
+    4. Appends a degradation notice when ``degraded`` is True.
 
     Args:
         findings: Raw findings from all specialist agents.
         llm: Optional chat model for semantic deduplication. When ``None``,
             the original deterministic ``deduplicate()`` is used (backward compat).
+        degraded: When True, appends a degradation notice to the report.
+        degraded_reason: Optional reason for degradation (included in notice).
 
     Returns:
         Markdown-formatted audit report string.
@@ -281,7 +286,10 @@ def generate_report(
     sorted_findings = sort_by_blast_radius(deduped)
 
     if not sorted_findings:
-        return "# Security Audit Report\n\nNo vulnerabilities found.\n"
+        report = "# Security Audit Report\n\nNo vulnerabilities found.\n"
+        if degraded:
+            report += _degradation_footer(degraded_reason)
+        return report
 
     lines: list[str] = []
     lines.append("# Security Audit Report\n")
@@ -313,4 +321,34 @@ def generate_report(
         lines.append(f"**Suggested Fix**:\n```python\n{finding.suggested_fix}\n```\n")
         lines.append("---\n")
 
+    report = "\n".join(lines)
+
+    if degraded:
+        report += _degradation_footer(degraded_reason)
+
+    return report
+
+
+# ---------------------------------------------------------------------------
+# Degradation notice
+# ---------------------------------------------------------------------------
+
+_DEGRADATION_NOTICE = (
+    "análisis degradado: la vectorización del código falló, "
+    "se usó análisis estándar"
+)
+
+
+def _degradation_footer(reason: Optional[str] = None) -> str:
+    """Build a Markdown degradation notice footer.
+
+    Args:
+        reason: Optional reason for degradation.
+
+    Returns:
+        Markdown footer string with the degradation notice.
+    """
+    lines = ["\n---\n", f"\n> **⚠️ {_DEGRADATION_NOTICE}**\n"]
+    if reason:
+        lines.append(f"> Reason: {reason}\n")
     return "\n".join(lines)

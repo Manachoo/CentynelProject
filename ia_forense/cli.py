@@ -268,6 +268,7 @@ def audit(
                 heatmap=heatmap,
                 code_context=code_context,
                 valid_files=valid_files,
+                repo_path=str(repo_path),
                 on_node_complete=on_complete,
             )
 

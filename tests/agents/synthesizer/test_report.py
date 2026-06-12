@@ -493,3 +493,60 @@ class TestRegression:
         # The spec says ≤8, so the LLM would need to merge some singletons too
         # For the regression test, we verify it's significantly reduced
         assert len(result) <= 9  # Allow 9 since our mock doesn't do cross-group merging
+
+
+# ===========================================================================
+# Degradation notice tests (Phase 6)
+# ===========================================================================
+
+class TestDegradationNotice:
+    """Tests for the degradation notice in reports when GitNexus fails."""
+
+    def test_degraded_true_appends_notice_to_report(self):
+        """When degraded=True, report contains the degradation notice."""
+        findings = [_make_finding()]
+        report = generate_report(findings, degraded=True)
+
+        assert "análisis degradado" in report
+        assert "la vectorización del código falló" in report
+
+    def test_degraded_false_no_notice_in_report(self):
+        """When degraded=False, report does NOT contain the degradation notice."""
+        findings = [_make_finding()]
+        report = generate_report(findings, degraded=False)
+
+        assert "análisis degradado" not in report
+
+    def test_degraded_with_reason_includes_reason(self):
+        """When degraded=True with a reason, the reason appears in the footer."""
+        findings = [_make_finding()]
+        report = generate_report(
+            findings, degraded=True, degraded_reason="GitNexus indexing failed"
+        )
+
+        assert "análisis degradado" in report
+        assert "GitNexus indexing failed" in report
+
+    def test_degraded_notice_on_empty_findings(self):
+        """Degradation notice appears even when no findings are produced."""
+        report = generate_report([], degraded=True)
+
+        assert "análisis degradado" in report
+        assert "No vulnerabilities found" in report
+
+    def test_degraded_notice_appears_as_footer(self):
+        """Degradation notice appears after the main report content."""
+        findings = [_make_finding()]
+        report = generate_report(findings, degraded=True)
+
+        # The notice should appear after the main report header
+        header_pos = report.find("# Security Audit Report")
+        notice_pos = report.find("análisis degradado")
+        assert header_pos < notice_pos
+
+    def test_default_degraded_is_false(self):
+        """By default, degraded=False (backward compat)."""
+        findings = [_make_finding()]
+        report = generate_report(findings)
+
+        assert "análisis degradado" not in report

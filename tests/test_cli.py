@@ -203,6 +203,28 @@ class TestAuditCommand:
         assert result.exit_code == 1
         assert "mutually exclusive" in result.output.lower()
 
+    def test_audit_passes_repo_path_to_run_audit(
+        self, monkeypatch: pytest.MonkeyPatch, _mock_deps,
+    ):
+        """The CLI must pass repo_path to run_audit so GitNexus can index the repo."""
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+        monkeypatch.delenv("IA_PROVIDER", raising=False)
+        monkeypatch.delenv("IA_MODEL", raising=False)
+        monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
+        monkeypatch.delenv("IA_OUTPUT", raising=False)
+
+        result = runner.invoke(app, ["audit", "https://github.com/user/repo"])
+        assert result.exit_code == 0
+
+        call_kwargs = _mock_deps["run_audit"].call_args[1]
+        assert "repo_path" in call_kwargs, (
+            "run_audit must receive repo_path as a keyword argument"
+        )
+        assert call_kwargs["repo_path"] is not None
+        # repo_path should point to <workspace>/repo
+        assert call_kwargs["repo_path"].endswith("repo") or "repo" in call_kwargs["repo_path"]
+
     def test_clone_failure_exits_1(self, monkeypatch: pytest.MonkeyPatch, _mock_deps):
         monkeypatch.setenv("IA_API_KEY", "test-key")
         monkeypatch.delenv("IA_PROVIDER", raising=False)

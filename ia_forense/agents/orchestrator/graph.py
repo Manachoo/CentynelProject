@@ -8,21 +8,23 @@ node that deduplicates findings and generates the final Markdown report.
 from __future__ import annotations
 
 import logging
-from operator import add
+from operator import add, or_
 from typing import Annotated, Any, Callable, Dict, List, Optional
 
 from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import NotRequired, TypedDict
 
-from ia_forense.agents.specialists.guardian import run_guardian
-from ia_forense.agents.specialists.hunter import run_hunter
-from ia_forense.agents.specialists.inquisitor import run_inquisitor
+from ia_forense.agents.specialists.guardian import run_guardian, run_guardian_two_step
+from ia_forense.agents.specialists.hunter import run_hunter, run_hunter_two_step
+from ia_forense.agents.specialists.inquisitor import run_inquisitor, run_inquisitor_two_step
 from ia_forense.agents.synthesizer.report import generate_report
 from ia_forense.agents.orchestrator.threat_model import (
     format_threat_model,
     run_threat_modeling,
 )
+from ia_forense.gitnexus.indexer import index_repo
+from ia_forense.gitnexus.client import GitNexusMCPClient
 from ia_forense.models.schema import AuditFinding
 
 logger = logging.getLogger(__name__)
@@ -51,8 +53,65 @@ class OrchestratorState(TypedDict):
     # GitNexus integration fields (optional — set by index_with_gitnexus node)
     repo_path: NotRequired[Optional[str]]
     gitnexus_available: NotRequired[bool]
-    degraded: NotRequired[bool]
+    degraded: NotRequired[Annotated[bool, or_]]
     degraded_reason: NotRequired[Optional[str]]
+    # Internal: MCP client instance (not serialized, set by index node)
+    _mcp_client: NotRequired[Optional[Any]]
+
+
+def _index_with_gitnexus_node(state: OrchestratorState) -> Dict[str, Any]:
+    """Run GitNexus indexing on the cloned repo.
+
+    Sets ``gitnexus_available``, ``degraded``, and ``degraded_reason`` on state.
+    When indexing succeeds, also starts the MCP client and stores it as
+    ``_mcp_client`` for specialist nodes to use.
+
+    Args:
+        state: Current graph state (must include ``repo_path``).
+
+    Returns:
+        Dict with updated GitNexus state fields.
+    """
+    repo_path = state.get("repo_path")
+    if not repo_path:
+        logger.info("No repo_path in state — skipping GitNexus indexing")
+        return {
+            "gitnexus_available": False,
+            "degraded": True,
+            "degraded_reason": "No repository path provided",
+        }
+
+    success = False
+    try:
+        success = index_repo(repo_path)
+    except Exception as exc:
+        logger.warning("GitNexus indexing raised unexpected error for %s: %s", repo_path, exc)
+
+    if not success:
+        logger.warning("GitNexus indexing failed for %s — entering degraded mode", repo_path)
+        return {
+            "gitnexus_available": False,
+            "degraded": True,
+            "degraded_reason": "GitNexus indexing failed",
+        }
+
+    # Indexing succeeded — start MCP client for specialist two-step flow
+    try:
+        mcp_client = GitNexusMCPClient(repo_path)
+        mcp_client.start()
+        logger.info("GitNexus MCP client started for %s", repo_path)
+        return {
+            "gitnexus_available": True,
+            "degraded": False,
+            "_mcp_client": mcp_client,
+        }
+    except Exception as exc:
+        logger.warning("Failed to start MCP client for %s: %s", repo_path, exc)
+        return {
+            "gitnexus_available": False,
+            "degraded": True,
+            "degraded_reason": f"MCP client start failed: {exc}",
+        }
 
 
 def _run_threat_modeling_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:
@@ -71,20 +130,36 @@ def _run_threat_modeling_node(state: OrchestratorState, llm: BaseChatModel) -> D
 def _run_guardian_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:
     """Execute the Guardian specialist agent.
 
+    Uses two-step flow (GitNexus MCP tools) when ``gitnexus_available`` is True,
+    otherwise falls back to standard ``run_guardian()`` with ``code_context``.
+
     Args:
         state: Current graph state.
         llm: Chat model with structured output support.
 
     Returns:
-        Dict with ``findings`` key containing Guardian's findings list.
+        Dict with ``findings`` key and optional ``degraded`` flag update.
     """
     try:
-        findings_list = run_guardian(
-            llm, state["heatmap"], state["code_context"],
-            valid_files=state.get("valid_files", []),
-            threat_model=state.get("threat_model", {}),
-        )
-        return {"findings": findings_list}
+        if state.get("gitnexus_available") and state.get("_mcp_client"):
+            findings_list, degraded = run_guardian_two_step(
+                llm,
+                state["_mcp_client"],
+                state["heatmap"],
+                state.get("threat_model", {}),
+                code_context=state.get("code_context", ""),
+            )
+            result: Dict[str, Any] = {"findings": findings_list}
+            if degraded:
+                result["degraded"] = True
+            return result
+        else:
+            findings_list = run_guardian(
+                llm, state["heatmap"], state.get("code_context", ""),
+                valid_files=state.get("valid_files", []),
+                threat_model=state.get("threat_model", {}),
+            )
+            return {"findings": findings_list}
     except Exception:
         logger.exception("Guardian agent failed")
         return {"findings": []}
@@ -93,20 +168,36 @@ def _run_guardian_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str
 def _run_hunter_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:
     """Execute the Hunter specialist agent.
 
+    Uses two-step flow (GitNexus MCP tools) when ``gitnexus_available`` is True,
+    otherwise falls back to standard ``run_hunter()`` with ``code_context``.
+
     Args:
         state: Current graph state.
         llm: Chat model with structured output support.
 
     Returns:
-        Dict with ``findings`` key containing Hunter's findings list.
+        Dict with ``findings`` key and optional ``degraded`` flag update.
     """
     try:
-        findings_list = run_hunter(
-            llm, state["heatmap"], state["code_context"],
-            valid_files=state.get("valid_files", []),
-            threat_model=state.get("threat_model", {}),
-        )
-        return {"findings": findings_list}
+        if state.get("gitnexus_available") and state.get("_mcp_client"):
+            findings_list, degraded = run_hunter_two_step(
+                llm,
+                state["_mcp_client"],
+                state["heatmap"],
+                state.get("threat_model", {}),
+                code_context=state.get("code_context", ""),
+            )
+            result: Dict[str, Any] = {"findings": findings_list}
+            if degraded:
+                result["degraded"] = True
+            return result
+        else:
+            findings_list = run_hunter(
+                llm, state["heatmap"], state.get("code_context", ""),
+                valid_files=state.get("valid_files", []),
+                threat_model=state.get("threat_model", {}),
+            )
+            return {"findings": findings_list}
     except Exception:
         logger.exception("Hunter agent failed")
         return {"findings": []}
@@ -115,20 +206,36 @@ def _run_hunter_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, 
 def _run_inquisitor_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:
     """Execute the Inquisitor specialist agent.
 
+    Uses two-step flow (GitNexus MCP tools) when ``gitnexus_available`` is True,
+    otherwise falls back to standard ``run_inquisitor()`` with ``code_context``.
+
     Args:
         state: Current graph state.
         llm: Chat model with structured output support.
 
     Returns:
-        Dict with ``findings`` key containing Inquisitor's findings list.
+        Dict with ``findings`` key and optional ``degraded`` flag update.
     """
     try:
-        findings_list = run_inquisitor(
-            llm, state["heatmap"], state["code_context"],
-            valid_files=state.get("valid_files", []),
-            threat_model=state.get("threat_model", {}),
-        )
-        return {"findings": findings_list}
+        if state.get("gitnexus_available") and state.get("_mcp_client"):
+            findings_list, degraded = run_inquisitor_two_step(
+                llm,
+                state["_mcp_client"],
+                state["heatmap"],
+                state.get("threat_model", {}),
+                code_context=state.get("code_context", ""),
+            )
+            result: Dict[str, Any] = {"findings": findings_list}
+            if degraded:
+                result["degraded"] = True
+            return result
+        else:
+            findings_list = run_inquisitor(
+                llm, state["heatmap"], state.get("code_context", ""),
+                valid_files=state.get("valid_files", []),
+                threat_model=state.get("threat_model", {}),
+            )
+            return {"findings": findings_list}
     except Exception:
         logger.exception("Inquisitor agent failed")
         return {"findings": []}
@@ -177,6 +284,8 @@ def _synthesize_node(
     When *llm* is provided, semantic deduplication is used; otherwise the
     original deterministic dedup is applied.
 
+    Also cleans up the MCP client subprocess if one was started.
+
     Args:
         state: Current graph state with aggregated findings.
         llm: Optional chat model for semantic deduplication.
@@ -184,13 +293,27 @@ def _synthesize_node(
     Returns:
         Dict with ``report`` key containing the Markdown report.
     """
+    # Clean up MCP client before generating report
+    mcp_client = state.get("_mcp_client")
+    if mcp_client is not None:
+        try:
+            mcp_client.stop()
+            logger.info("MCP client stopped during synthesis")
+        except Exception:
+            logger.exception("Failed to stop MCP client")
+
     findings = state.get("findings", [])
     valid_files = state.get("valid_files", [])
 
     # Post-validation: drop findings referencing non-existent files.
     findings = _validate_findings(findings, valid_files)
 
-    report = generate_report(findings, llm=llm)
+    report = generate_report(
+        findings,
+        llm=llm,
+        degraded=state.get("degraded", False),
+        degraded_reason=state.get("degraded_reason"),
+    )
     return {"report": report}
 
 
@@ -204,12 +327,12 @@ def build_orchestrator_graph(
 
     .. code-block:: text
 
-        START ──► threat_modeling ──┬──► guardian ──┐
-                                    ├──► hunter ────┼──► synthesize ──► END
-                                    └──► inquisitor ┘
+        START ──► index_with_gitnexus ──► threat_modeling ──┬──► guardian ──┐
+                                                            ├──► hunter ────┼──► synthesize ──► END
+                                                            └──► inquisitor ┘
 
-    Threat modeling runs first to produce architectural context, then
-    fan-out: Guardian, Hunter, and Inquisitor run in parallel.
+    Indexing runs first to build the code graph, then threat modeling
+    produces architectural context, then fan-out to specialists in parallel.
     Fan-in: All findings are collected via the ``add`` reducer,
     then passed to the synthesizer for deduplication and report generation.
 
@@ -227,6 +350,11 @@ def build_orchestrator_graph(
     def _maybe_notify(name: str, result: Dict[str, Any]) -> None:
         if on_node_complete is not None:
             on_node_complete(name, result)
+
+    def index_node(state: OrchestratorState) -> Dict[str, Any]:
+        result = _index_with_gitnexus_node(state)
+        _maybe_notify("index_with_gitnexus", result)
+        return result
 
     def threat_modeling_node(state: OrchestratorState) -> Dict[str, Any]:
         result = _run_threat_modeling_node(state, llm)
@@ -256,14 +384,16 @@ def build_orchestrator_graph(
     workflow = StateGraph(OrchestratorState)
 
     # Define nodes
+    workflow.add_node("index_with_gitnexus", index_node)
     workflow.add_node("threat_modeling", threat_modeling_node)
     workflow.add_node("guardian", guardian_node)
     workflow.add_node("hunter", hunter_node)
     workflow.add_node("inquisitor", inquisitor_node)
     workflow.add_node("synthesize", synthesize_node)
 
-    # Threat modeling runs first
-    workflow.add_edge(START, "threat_modeling")
+    # Indexing runs first
+    workflow.add_edge(START, "index_with_gitnexus")
+    workflow.add_edge("index_with_gitnexus", "threat_modeling")
 
     # Fan-out: threat_modeling -> all three specialists in parallel
     workflow.add_edge("threat_modeling", "guardian")
@@ -304,6 +434,7 @@ def run_audit(
     code_context: str,
     *,
     valid_files: Optional[List[str]] = None,
+    repo_path: Optional[str] = None,
     on_node_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """Run the full audit orchestrator pipeline.
@@ -316,6 +447,7 @@ def run_audit(
         heatmap: SAST heat map from the ingestion pipeline.
         code_context: Source code context to analyze.
         valid_files: Optional list of valid file paths for anti-hallucination.
+        repo_path: Optional path to the cloned repository for GitNexus indexing.
         on_node_complete: Optional callback invoked after each node completes.
             Receives ``(node_name, result_dict)``.  Defaults to ``None``.
 
@@ -330,4 +462,5 @@ def run_audit(
         "threat_model": {},
         "findings": [],
         "report": "",
+        "repo_path": repo_path,
     })
