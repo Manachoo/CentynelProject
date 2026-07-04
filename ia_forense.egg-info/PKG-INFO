@@ -29,115 +29,109 @@ Requires-Dist: ia-forense[google]; extra == "all"
 Requires-Dist: ia-forense[anthropic]; extra == "all"
 Requires-Dist: ia-forense[docker]; extra == "all"
 
-# IA Forense — Automated Code Security Auditing
+# IA Forense — AI-Powered Code Security Auditing
 
-An AI-powered DevSecOps platform that performs comprehensive security audits on GitHub repositories using specialized LLM agents, SAST tools, and source-to-sink data flow analysis.
+An AI-powered DevSecOps platform that performs comprehensive security audits on GitHub repositories using specialized LLM agents (Guardián, Cazador, Inquisidor), SAST tools, and source-to-sink data flow analysis. Delivers structured JSON reports for autonomous remediation agents and human-readable PDF/Markdown reports.
 
-## Quick Start
+## Quick Start (CLI — local audits)
 
 ```bash
-# Install in development mode
 pip install -e .
-# Or with uv
-uv sync
-
-# Install with your preferred LLM provider
-pip install ia-forense[google]   # for Gemini
-# or
-pip install ia-forense[openai]   # for GPT-4
-# or
-pip install ia-forense[anthropic] # for Claude
-
-# Set your API key
 export IA_PROVIDER=google
 export IA_API_KEY=your-key-here
-
-# Run an audit
 ia-forense audit https://github.com/user/repo --output report.md
 ```
 
-## Documentation
+## Architecture
 
-### Vision & Roadmap
-- **[Vision](docs/vision.md)** — Long-term goals, user personas, and 3-phase roadmap (CLI → SaaS → Enterprise)
+```
+┌──────────────┐     ┌──────────────┐     ┌───────────────┐
+│   Frontend   │────▶│   FastAPI    │────▶│    Celery     │
+│  (Next.js)   │     │  (API gw +   │     │  (clone repo  │
+│              │◀────│  orchestrator│◀────│  + audit)     │
+└──────────────┘     └──────┬───────┘     └───────┬───────┘
+                            │                     │
+                            ▼                     ▼
+                     ┌──────────────────────────────────┐
+                     │           Supabase               │
+                     │  PostgreSQL · Auth · Realtime    │
+                     │  RLS · JSONB · Edge Functions    │
+                     └──────────────────────────────────┘
+```
 
-### Architecture
-- **[Audit System Design](docs/architecture/audit-system-design.md)** — Stateless full-scan architecture, 3 specialist agents, anti-hallucination mechanisms
-- **[RFC-001: Supabase Migration](docs/architecture/rfc-001-supabase-migration.md)** — Future migration from Django to Supabase for real-time capabilities
+**Core engine** (`ia_forense/`): LangGraph pipeline with 3 specialist agents, SAST integration, semantic deduplication, and multi-format report rendering.
 
-### Proposals
-- **[CLI MVP](docs/proposals/cli-mvp.md)** — Standalone CLI for local audits (current focus)
+**Platform** (`api/` + `frontend/`): Server-side repo analysis, webhook-driven CI/CD integration, user dashboards with realtime updates, tiered pricing.
 
 ## Project Structure
 
 ```
 idea/
-├── docs/                          # Documentation
-│   ├── vision.md                  # Long-term vision and roadmap
-│   ├── architecture/              # Technical design decisions
-│   │   ├── audit-system-design.md # Audit system architecture
-│   │   └── rfc-001-supabase-migration.md
-│   └── proposals/                 # Feature proposals
-│       └── cli-mvp.md             # CLI MVP proposal
+├── ia_forense/                    # Core audit engine (Python 3.10+)
+│   ├── models/schema.py           # Pydantic models (AuditFinding, FindingsList)
+│   ├── agents/
+│   │   ├── specialists/           # Guardian, Hunter, Inquisitor
+│   │   ├── orchestrator/          # LangGraph fan-out/fan-in pipeline
+│   │   └── synthesizer/           # Semantic dedup + report generation
+│   ├── renderers/                 # Format renderers (JSON, Markdown, PDF)
+│   ├── pipeline/ingest.py         # SAST integration (Semgrep, Gitleaks, Trivy)
+│   └── cli.py                     # Typer CLI entry point
 │
-├── ia_forense/                    # Core package (future)
-│   ├── cli.py                     # CLI entry point (Typer)
-│   ├── config.py                  # Configuration (Pydantic BaseSettings)
-│   ├── llm/                       # Multi-provider LLM creation
-│   │   └── factory.py             # LLM factory with lazy imports
-│   ├── code_context.py            # Code context generator
-│   ├── output.py                  # Output writer (stdout/file)
-│   ├── models/                    # Pydantic schemas
-│   │   └── schema.py              # AuditFinding model
-│   ├── pipeline/                  # Ingestion pipeline
-│   │   └── ingest.py              # SAST tools integration
-│   └── agents/                    # Specialist agents
-│       ├── specialists/           # Guardian, Hunter, Inquisitor
-│       ├── orchestrator/          # LangGraph fan-out/fan-in
-│       └── synthesizer/           # Report generation
+├── api/                           # FastAPI backend (planned — replaces Django)
+│   └── (Django legacy: backend/)  # Webhook receiver, task orchestrator, quota service
 │
-├── tests/                         # Test suite (143 tests)
-├── backend/                       # Django backend (legacy, for SaaS phase)
-├── cli/                           # V1 HTTP client (legacy)
-├── motor-ia/                      # Old prototype (legacy)
+├── frontend/                      # Next.js web application (planned)
+│
+├── tests/                         # Test suite (318+ tests, 100% coverage on core)
+├── docs/                          # Architecture, proposals, vision
+│   ├── vision.md
+│   ├── proposals/                 # semantic-deduplication, agent-consumable-reports
+│   └── architecture/              # audit-system-design, rfc-001-supabase-migration
+│
+├── temps/                         # Audit samples and diagnostics
 └── GitNexus/                      # MCP tools for Git analysis
 ```
 
 ## Current Status
 
-### Completed
-- **V2 Pipeline**: Fully implemented with 3 specialist agents (Guardian, Hunter, Inquisitor)
+### ✅ Completed
+- **V2 Pipeline**: 3 specialist agents with LangGraph orchestration
+- **Semantic Deduplication**: LLM-powered merge of findings sharing root cause across code locations (10 raw → 7 unique on Juice Shop)
 - **SAST Integration**: Semgrep, Gitleaks, Trivy with graceful degradation
 - **Schema**: Pydantic `AuditFinding` with anti-hallucination validators
-- **Tests**: 143 tests passing (100% spec compliance)
-- **Documentation**: Architecture decisions and proposals documented
-- **CLI MVP**: Standalone CLI for local audits (see [proposal](docs/proposals/cli-mvp.md))
-- **Code Restructuring**: Moved from `src/` to `ia_forense/` package
+- **Test Suite**: 318 tests, 100% coverage on core (report.py, schema.py)
+- **CLI MVP**: Standalone local audits with `ia-forense audit`
 
-### In Progress
+### 🔄 In Progress
+- **Multi-format rendering**: JSON/Markdown/PDF report output with `--format` flag
+- **Platform architecture**: FastAPI + Supabase replacing Django backend
 
-### Planned
-- **SaaS Platform**: Web interface with Supabase backend (see [RFC-001](docs/architecture/rfc-001-supabase-migration.md))
-- **Enterprise Features**: On-premise deployment, CI/CD integration, compliance reporting
-- **JSON Output Structure**: Group CLI JSON output keys (`status`, `repository`, `tools_executed`, `exit_code`) under a `metadata` object for cleaner contract
+### 📋 Planned
+- **SaaS Platform**: Web UI for paste-URL-and-audit flow, user dashboards, realtime updates
+- **Server-side analysis**: Clone + audit on the server, no local CLI required for users
+- **Tiered pricing**: Quota service based on repo size and scan frequency
+- **CVE cross-referencing**: Enrich findings with NIST/OSV database lookups
+- **Enterprise**: On-premise deployment, CI/CD webhook integration, compliance reporting
 
 ## Technology Stack
 
-- **Language**: Python 3.10+
-- **LLM Framework**: LangChain + LangGraph
-- **CLI Framework**: Typer + Rich
-- **Configuration**: Pydantic BaseSettings
-- **SAST Tools**: Semgrep, Gitleaks, Trivy
-- **Testing**: pytest (143 tests)
-- **Future**: Supabase (PostgreSQL, Realtime, Auth)
+| Layer | Technology |
+|-------|-----------|
+| Language | Python 3.10+ |
+| AI/LLM | LangChain + LangGraph (OpenAI, Gemini, Claude) |
+| CLI | Typer + Rich |
+| Backend | FastAPI + Celery (migrating from Django) |
+| Database & Auth | Supabase (PostgreSQL, Realtime, RLS) |
+| Frontend | Next.js (planned) |
+| SAST | Semgrep, Gitleaks, Trivy |
+| Testing | pytest (318 tests, strict TDD) |
 
 ## Contributing
 
-1. Read the [Vision](docs/vision.md) to understand the project goals
-2. Review the [Architecture](docs/architecture/) for technical decisions
-3. Check open [Proposals](docs/proposals/) for planned features
-4. Run tests: `pytest tests/ -v`
-5. Follow the existing code style and test coverage
+1. Read the [Vision](docs/vision.md)
+2. Review the [Architecture](docs/architecture/)
+3. Run tests: `pytest tests/ -v`
+4. Check open proposals in `docs/proposals/`
 
 ## License
 

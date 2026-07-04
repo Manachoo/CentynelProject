@@ -42,7 +42,7 @@ class TestDefaults:
         config = AuditConfig()
         assert config.token_budget == 8000
 
-    def test_default_model_is_none(self, monkeypatch: pytest.MonkeyPatch):
+    def test_default_model(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("IA_MODEL", raising=False)
         monkeypatch.delenv("IA_PROVIDER", raising=False)
         monkeypatch.delenv("IA_API_KEY", raising=False)
@@ -50,7 +50,7 @@ class TestDefaults:
         monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
         monkeypatch.delenv("IA_OUTPUT", raising=False)
         config = AuditConfig()
-        assert config.model is None
+        assert config.model == "gemini-3.1-pro-preview"
 
     def test_default_output_is_none(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("IA_OUTPUT", raising=False)

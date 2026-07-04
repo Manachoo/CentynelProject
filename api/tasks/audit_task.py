@@ -27,6 +27,9 @@ def run_audit(
     scan_id: str,
     repo_url: str,
     github_token: str | None = None,
+    api_key: str | None = None,
+    provider: str = "openrouter",
+    model_name: str | None = None,
 ) -> dict:
     """Clone a repo, run the audit in an ephemeral Docker container, save results.
 
@@ -43,7 +46,13 @@ def run_audit(
         _update_status(conn, scan_id, "running")
 
         # 1. Spin up ephemeral Docker container
-        findings = _run_audit_container(repo_url, github_token)
+        findings = _run_audit_container(
+            repo_url=repo_url, 
+            github_token=github_token,
+            api_key=api_key,
+            provider=provider,
+            model_name=model_name,
+        )
 
         # 2. Save structured findings (no source code stored)
         _save_findings(conn, scan_id, findings)
@@ -67,7 +76,13 @@ def run_audit(
         conn.close()
 
 
-def _run_audit_container(repo_url: str, github_token: str | None) -> dict:
+def _run_audit_container(
+    repo_url: str, 
+    github_token: str | None,
+    api_key: str | None,
+    provider: str,
+    model_name: str | None,
+) -> dict:
     """Run the audit inside an ephemeral Docker container.
 
     The container is destroyed on exit (--rm).
@@ -75,12 +90,22 @@ def _run_audit_container(repo_url: str, github_token: str | None) -> dict:
     """
     cmd = [
         "docker", "run", "--rm",           # --rm = destroy container on exit
-        "-e", f"IA_PROVIDER={settings.ia_provider}",
     ]
 
-    # Pass API key — never stored, only in container env
-    if settings.ia_api_key:
-        cmd.extend(["-e", f"IA_API_KEY={settings.ia_api_key}"])
+    # Map our provider to the legacy IA_PROVIDER or the new OPENAI_API_KEY
+    if provider == "openrouter":
+        cmd.extend(["-e", "OPENAI_BASE_URL=https://openrouter.ai/api/v1"])
+        cmd.extend(["-e", f"IA_PROVIDER=openrouter"])
+        if api_key:
+            cmd.extend(["-e", f"OPENAI_API_KEY={api_key}"])
+            # Fallback for old IA_API_KEY
+            cmd.extend(["-e", f"IA_API_KEY={api_key}"])
+        if model_name:
+            cmd.extend(["-e", f"OPENAI_MODEL={model_name}"])
+    else:
+        cmd.extend(["-e", f"IA_PROVIDER={provider}"])
+        if api_key:
+            cmd.extend(["-e", f"IA_API_KEY={api_key}"])
 
     # Pass GitHub token for private repos (never stored, only in container env)
     if github_token:

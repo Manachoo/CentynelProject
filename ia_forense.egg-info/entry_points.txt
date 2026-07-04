@@ -1,2 +1,2 @@
 [console_scripts]
-ia-forense = ia_forense.cli:app
+centynel = ia_forense.cli:app

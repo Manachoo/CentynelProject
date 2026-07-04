@@ -31,6 +31,7 @@ class TestProviderRouting:
             ("openai", "langchain_openai", "ChatOpenAI"),
             ("google", "langchain_google_genai", "ChatGoogleGenerativeAI"),
             ("anthropic", "langchain_anthropic", "ChatAnthropic"),
+            ("openrouter", "langchain_openai", "ChatOpenAI"),
         ],
     )
     def test_provider_imports_correct_module(
@@ -79,6 +80,21 @@ class TestProviderRouting:
             create_llm(config)
             mock_chat_cls.assert_called_once_with(model="claude-sonnet-4-20250514", api_key="test-key")
 
+    def test_openrouter_default_model(self):
+        mock_mod = MagicMock()
+        mock_chat_cls = MagicMock()
+        mock_mod.ChatOpenAI = mock_chat_cls
+
+        config = _make_config(provider="openrouter", model=None)
+
+        with patch("ia_forense.llm.factory.importlib.import_module", return_value=mock_mod):
+            create_llm(config)
+            mock_chat_cls.assert_called_once_with(
+                model="anthropic/claude-sonnet-4",
+                api_key="test-key",
+                base_url="https://openrouter.ai/api/v1",
+            )
+
     def test_custom_model_overrides_default(self):
         mock_mod = MagicMock()
         mock_chat_cls = MagicMock()
@@ -123,6 +139,6 @@ class TestProviderMap:
             assert "class" in info, f"{provider} missing 'class'"
             assert "default_model" in info, f"{provider} missing 'default_model'"
 
-    def test_provider_map_has_three_entries(self):
-        assert len(PROVIDER_MAP) == 3
-        assert set(PROVIDER_MAP.keys()) == {"openai", "google", "anthropic"}
+    def test_provider_map_has_four_entries(self):
+        assert len(PROVIDER_MAP) == 4
+        assert set(PROVIDER_MAP.keys()) == {"openai", "google", "anthropic", "openrouter"}

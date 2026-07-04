@@ -23,10 +23,13 @@ async def create_scan(
     user_id: str,
     repo_url: str,
     github_token: str | None = None,
+    api_key: str | None = None,
+    provider: str = "openrouter",
+    model_name: str | None = None,
 ) -> UUID:
     """Insert a PENDING scan record and queue the audit task.
 
-    The github_token is passed directly to the Celery task — NEVER stored in DB.
+    The github_token and api_key are passed directly to the Celery task — NEVER stored in DB.
     """
     scan_id = uuid4()
 
@@ -52,6 +55,9 @@ async def create_scan(
         scan_id=str(scan_id),
         repo_url=repo_url,
         github_token=github_token,
+        api_key=api_key,
+        provider=provider,
+        model_name=model_name,
     )
 
     logger.info("Scan %s queued for %s", scan_id, repo_url)

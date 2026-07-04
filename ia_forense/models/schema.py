@@ -10,6 +10,75 @@ _PLACEHOLDER_BLOCKLIST = frozenset({
     "example", "tbd", "insert here", "lorem ipsum",
 })
 
+_VALID_CATEGORIES = frozenset({
+    "Injection", "Broken Access Control", "Cryptographic Failure",
+    "Data Leak", "Race Condition", "Trust Boundary",
+})
+
+# Maps common LLM subcategory outputs to their canonical parent category.
+_CATEGORY_ALIASES: dict[str, str] = {
+    # Injection variants
+    "sql injection": "Injection",
+    "nosql injection": "Injection",
+    "command injection": "Injection",
+    "code injection": "Injection",
+    "os command injection": "Injection",
+    "ldap injection": "Injection",
+    "xpath injection": "Injection",
+    "xss": "Injection",
+    "cross-site scripting": "Injection",
+    "cross site scripting": "Injection",
+    "ssti": "Injection",
+    "template injection": "Injection",
+    "server-side template injection": "Injection",
+    "header injection": "Injection",
+    "crlf injection": "Injection",
+    "log injection": "Injection",
+    "prompt injection": "Injection",
+    # Broken Access Control variants
+    "idor": "Broken Access Control",
+    "insecure direct object reference": "Broken Access Control",
+    "privilege escalation": "Broken Access Control",
+    "authorization bypass": "Broken Access Control",
+    "authentication bypass": "Broken Access Control",
+    "missing authorization": "Broken Access Control",
+    "missing authentication": "Broken Access Control",
+    "access control": "Broken Access Control",
+    "path traversal": "Broken Access Control",
+    "directory traversal": "Broken Access Control",
+    "ssrf": "Broken Access Control",
+    "server-side request forgery": "Broken Access Control",
+    "open redirect": "Broken Access Control",
+    "cors misconfiguration": "Broken Access Control",
+    "csrf": "Broken Access Control",
+    "cross-site request forgery": "Broken Access Control",
+    # Cryptographic Failure variants
+    "weak cryptography": "Cryptographic Failure",
+    "weak hashing": "Cryptographic Failure",
+    "insecure hashing": "Cryptographic Failure",
+    "insecure encryption": "Cryptographic Failure",
+    "hardcoded secret": "Cryptographic Failure",
+    "hardcoded credentials": "Cryptographic Failure",
+    "hardcoded password": "Cryptographic Failure",
+    "sensitive data exposure": "Cryptographic Failure",
+    # Data Leak variants
+    "information disclosure": "Data Leak",
+    "information leakage": "Data Leak",
+    "information exposure": "Data Leak",
+    "data exposure": "Data Leak",
+    "pii leak": "Data Leak",
+    "pii exposure": "Data Leak",
+    # Race Condition variants
+    "toctou": "Race Condition",
+    "time-of-check time-of-use": "Race Condition",
+    # Trust Boundary variants
+    "deserialization": "Trust Boundary",
+    "insecure deserialization": "Trust Boundary",
+    "unsafe deserialization": "Trust Boundary",
+    "mass assignment": "Trust Boundary",
+    "prototype pollution": "Trust Boundary",
+}
+
 
 class AuditFinding(BaseModel):
     file_path: str = Field(min_length=3, description="Ruta del archivo afectado principal")
@@ -19,9 +88,44 @@ class AuditFinding(BaseModel):
     severity: Literal["Critical", "Warning", "Suggestion"]
     blast_radius: Optional[Literal["Isolated", "Modular", "Systemic"]] = Field(
         default=None,
-        description="Impact scope of the finding. Populated by GitNexus impact analysis; None in degraded/fallback mode."
+        description="Impact scope of the finding. Populated by impact analysis; None in degraded/fallback mode."
     )
     issue_title: str = Field(min_length=3, description="Título corto y preciso del problema")
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _normalize_category(cls, v: str) -> str:
+        """Normalize LLM subcategory outputs to canonical parent categories.
+
+        LLMs often return specific subcategories like 'NoSQL Injection' or 'XSS'
+        instead of the canonical 'Injection'. This validator maps them back.
+        """
+        if not isinstance(v, str):
+            return v
+        stripped = v.strip()
+        # Already a valid category — pass through
+        if stripped in _VALID_CATEGORIES:
+            return stripped
+        # Exact alias match (case-insensitive)
+        normalized = _CATEGORY_ALIASES.get(stripped.lower())
+        if normalized:
+            return normalized
+        # Fuzzy fallback: check if any alias keyword is contained in the value
+        lower = stripped.lower()
+        if "injection" in lower or "xss" in lower or "ssti" in lower:
+            return "Injection"
+        if "access" in lower or "idor" in lower or "authorization" in lower or "traversal" in lower or "redirect" in lower or "ssrf" in lower or "csrf" in lower:
+            return "Broken Access Control"
+        if "crypto" in lower or "hash" in lower or "secret" in lower or "credential" in lower:
+            return "Cryptographic Failure"
+        if "leak" in lower or "disclosure" in lower or "exposure" in lower or "pii" in lower:
+            return "Data Leak"
+        if "race" in lower or "toctou" in lower:
+            return "Race Condition"
+        if "deseriali" in lower or "trust" in lower or "pollution" in lower or "assignment" in lower:
+            return "Trust Boundary"
+        # Let Pydantic raise the Literal error with the original value
+        return stripped
     
     # Sistema Anti-Alucinación (Condicional)
     data_flow_trace: Optional[str] = Field(

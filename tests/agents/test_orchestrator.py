@@ -129,7 +129,7 @@ class TestOrchestratorFanOut:
     """Tests for the fan-out logic that launches specialists in parallel."""
 
     def test_start_connects_to_index_node(self, mock_llm):
-        """Test that START connects to index_with_gitnexus node."""
+        """Test that START connects to run_graphify node."""
         from langgraph.graph import START
 
         graph = build_orchestrator_graph(mock_llm)
@@ -140,7 +140,7 @@ class TestOrchestratorFanOut:
         ]
 
         target_nodes = {edge[1] for edge in start_edges}
-        assert "index_with_gitnexus" in target_nodes
+        assert "run_graphify" in target_nodes
 
     def test_threat_modeling_fans_out_to_specialists(self, mock_llm):
         """Test that threat_modeling connects to all three specialist nodes."""
@@ -155,8 +155,8 @@ class TestOrchestratorFanOut:
         assert "hunter" in target_nodes
         assert "inquisitor" in target_nodes
 
-    @patch("ia_forense.agents.orchestrator.graph.index_repo", return_value=False)
-    def test_all_specialists_launched_from_threat_modeling(self, mock_index, mock_llm):
+    @patch("ia_forense.agents.orchestrator.graph.run_graphify", return_value=None)
+    def test_all_specialists_launched_from_threat_modeling(self, mock_run_graphify, mock_llm):
         """Test that all three specialists are launched from threat_modeling (parallel execution)."""
         from langgraph.graph import START
 
@@ -166,16 +166,16 @@ class TestOrchestratorFanOut:
         # Get the graph structure
         graph_dict = compiled.get_graph()
 
-        # Verify START has edge to index_with_gitnexus
+        # Verify START has edge to run_graphify
         start_edges = [
             edge for edge in graph_dict.edges if edge.source == START
         ]
         start_targets = {edge.target for edge in start_edges}
-        assert "index_with_gitnexus" in start_targets
+        assert "run_graphify" in start_targets
 
-        # Verify index_with_gitnexus has edge to threat_modeling
+        # Verify run_graphify has edge to threat_modeling
         index_edges = [
-            edge for edge in graph_dict.edges if edge.source == "index_with_gitnexus"
+            edge for edge in graph_dict.edges if edge.source == "run_graphify"
         ]
         index_targets = {edge.target for edge in index_edges}
         assert "threat_modeling" in index_targets
@@ -347,7 +347,7 @@ class TestOrchestratorEndToEnd:
         # Verify all specialists were called with threat_model kwarg
         mock_guardian.assert_called_once_with(
             mock_llm, sample_heatmap, sample_code_context,
-            valid_files=[], threat_model={},
+            valid_files=[], threat_model={}, graphify_report=None,
         )
         mock_hunter.assert_called_once_with(
             mock_llm, sample_heatmap, sample_code_context,
@@ -629,7 +629,7 @@ class TestOrchestratorGraphExecution:
 class TestOnNodeCompleteCallback:
     """Tests for the optional on_node_complete progress callback."""
 
-    @patch("ia_forense.agents.orchestrator.graph.index_repo", return_value=False)
+    @patch("ia_forense.agents.orchestrator.graph.run_graphify", return_value=None)
     @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
@@ -640,7 +640,7 @@ class TestOnNodeCompleteCallback:
         mock_hunter,
         mock_guardian,
         mock_threat_modeling,
-        mock_index,
+        mock_run_graphify,
         mock_llm,
         sample_heatmap,
         sample_code_context,
@@ -662,7 +662,7 @@ class TestOnNodeCompleteCallback:
         assert callback.call_count == 6
 
         called_nodes = {call.args[0] for call in callback.call_args_list}
-        assert called_nodes == {"index_with_gitnexus", "threat_modeling", "guardian", "hunter", "inquisitor", "synthesize"}
+        assert called_nodes == {"run_graphify", "threat_modeling", "guardian", "hunter", "inquisitor", "synthesize"}
 
     @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
@@ -766,7 +766,7 @@ class TestOnNodeCompleteCallback:
         compiled = compile_orchestrator(mock_llm, on_node_complete=callback)
         assert compiled is not None
 
-    @patch("ia_forense.agents.orchestrator.graph.index_repo", return_value=False)
+    @patch("ia_forense.agents.orchestrator.graph.run_graphify", return_value=None)
     @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
     @patch("ia_forense.agents.orchestrator.graph.run_hunter")
@@ -777,7 +777,7 @@ class TestOnNodeCompleteCallback:
         mock_hunter,
         mock_guardian,
         mock_threat_modeling,
-        mock_index,
+        mock_run_graphify,
         mock_llm,
         sample_heatmap,
         sample_code_context,

@@ -35,3 +35,4 @@ venv.bak/
 # Guías y proyectos de referencia
 temps/
 /temps
+.centynel/

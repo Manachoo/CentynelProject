@@ -1,12 +1,13 @@
 """Factory for creating LangChain chat model instances by provider."""
 
 import importlib
+from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
 from ia_forense.config import AuditConfig
 
-PROVIDER_MAP: dict[str, dict[str, str]] = {
+PROVIDER_MAP: dict[str, dict[str, Any]] = {
     "openai": {
         "module": "langchain_openai",
         "class": "ChatOpenAI",
@@ -21,6 +22,12 @@ PROVIDER_MAP: dict[str, dict[str, str]] = {
         "module": "langchain_anthropic",
         "class": "ChatAnthropic",
         "default_model": "claude-sonnet-4-20250514",
+    },
+    "openrouter": {
+        "module": "langchain_openai",
+        "class": "ChatOpenAI",
+        "default_model": "anthropic/claude-sonnet-4",
+        "kwargs": {"base_url": "https://openrouter.ai/api/v1"},
     },
 }
 
@@ -54,4 +61,5 @@ def create_llm(config: AuditConfig) -> BaseChatModel:
         )
 
     chat_class = getattr(mod, info["class"])
-    return chat_class(model=model_name, api_key=config.api_key)
+    extra_kwargs = info.get("kwargs", {})
+    return chat_class(model=model_name, api_key=config.api_key, **extra_kwargs)

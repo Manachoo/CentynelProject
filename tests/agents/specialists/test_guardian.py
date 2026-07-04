@@ -1,19 +1,24 @@
-"""Tests for Guardian specialist two-step GitNexus flow.
+"""Tests for the Guardian specialist agent.
 
-Tests the run_guardian_two_step() factory which implements:
-  Step 1: ReAct agent + GitNexus MCP tools -> evidence_summary
-  Step 2: Structured-output LLM -> FindingsList
+Tests cover:
+- ``run_guardian`` instantiates and processes findings with a mocked LLM.
+- The ``graphify_report`` optional parameter is accepted (defaults to a
+  placeholder string when not supplied).
+- Edge cases: empty SAST heatmap, empty code context, and missing LLM output.
 """
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock
 
 import pytest
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import Runnable
 
+from ia_forense.agents.specialists.guardian import (
+    create_guardian_agent,
+    run_guardian,
+)
 from ia_forense.models.schema import AuditFinding, FindingsList
 
 
@@ -63,23 +68,6 @@ def _bind_structured_output(llm_mock: Mock, return_value: FindingsList) -> _Mock
 
 
 @pytest.fixture
-def mock_mcp_client():
-    """Create a mock GitNexusMCPClient."""
-    client = MagicMock()
-    client.list_tools.return_value = [
-        {"name": "gitnexus_context", "description": "Get symbol context",
-         "inputSchema": {"properties": {"name": {"type": "string"}}, "required": ["name"]}},
-        {"name": "gitnexus_impact", "description": "Get impact analysis",
-         "inputSchema": {"properties": {"target": {"type": "string"}, "direction": {"type": "string"}}, "required": ["target"]}},
-        {"name": "gitnexus_query", "description": "Query execution flows",
-         "inputSchema": {"properties": {"query": {"type": "string"}}, "required": ["query"]}},
-        {"name": "gitnexus_read_file", "description": "Read file snippet",
-         "inputSchema": {"properties": {"path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer"}}, "required": ["path"]}},
-    ]
-    return client
-
-
-@pytest.fixture
 def sample_heatmap():
     """Sample SAST heatmap for testing."""
     return {
@@ -102,271 +90,181 @@ def sample_threat_model():
     }
 
 
-class TestGuardianTwoStepFlow:
-    """Tests for the Guardian two-step GitNexus flow."""
+# ---------------------------------------------------------------------------
+# Instantiation / wiring tests
+# ---------------------------------------------------------------------------
 
-    @patch("ia_forense.agents.specialists.guardian.create_react_agent")
-    @patch("ia_forense.agents.specialists.guardian.get_langchain_tools")
-    def test_step1_calls_react_agent_with_tools(
-        self, mock_get_tools, mock_create_react, mock_llm, mock_mcp_client,
-        sample_heatmap, sample_threat_model,
+class TestGuardianInstantiation:
+    """Verify the Guardian agent can be created with required parameters."""
+
+    def test_create_guardian_agent_returns_runnable(self, mock_llm):
+        """create_guardian_agent returns a chain wired to the structured LLM."""
+        _bind_structured_output(mock_llm, FindingsList(findings=[]))
+
+        chain = create_guardian_agent(mock_llm)
+
+        assert chain is not None
+        mock_llm.with_structured_output.assert_called_once_with(FindingsList)
+
+    def test_create_guardian_agent_accepts_custom_prompt(self, mock_llm):
+        """create_guardian_agent accepts a custom prompt template."""
+        from langchain_core.prompts import ChatPromptTemplate
+
+        _bind_structured_output(mock_llm, FindingsList(findings=[]))
+        custom = ChatPromptTemplate.from_messages(
+            [("system", "custom system"), ("human", "{heatmap} {code_context}")]
+        )
+
+        chain = create_guardian_agent(mock_llm, prompt=custom)
+
+        assert chain is not None
+
+
+# ---------------------------------------------------------------------------
+# find processing tests
+# ---------------------------------------------------------------------------
+
+class TestGuardianProcessesFindings:
+    """Verify run_guardian returns findings from the mocked LLM."""
+
+    def test_run_guardian_returns_findings_list(
+        self, mock_llm, sample_heatmap, sample_threat_model
     ):
-        """Step 1 creates a ReAct agent with MCP tools and gathers evidence."""
-        from ia_forense.agents.specialists.guardian import run_guardian_two_step
+        """run_guardian returns the findings emitted by the structured LLM."""
+        expected = [_make_valid_finding()]
+        _bind_structured_output(mock_llm, FindingsList(findings=expected))
 
-        mock_tools = [Mock(), Mock()]
-        mock_get_tools.return_value = mock_tools
-
-        mock_agent = Mock()
-        mock_agent.invoke.return_value = {
-            "messages": [
-                HumanMessage(content="Analyze heatmap"),
-                AIMessage(content="Evidence: PUT /api/Products/:id has no auth middleware."),
-            ]
-        }
-        mock_create_react.return_value = mock_agent
-
-        expected_findings = FindingsList(findings=[_make_valid_finding()])
-        _bind_structured_output(mock_llm, expected_findings)
-
-        findings, degraded = run_guardian_two_step(
-            mock_llm, mock_mcp_client, sample_heatmap, sample_threat_model,
+        result = run_guardian(
+            mock_llm,
+            sample_heatmap,
+            "code context string",
+            valid_files=["src/server.ts"],
+            threat_model=sample_threat_model,
         )
 
-        # Verify step 1: tools were obtained from MCP client
-        mock_get_tools.assert_called_once_with(mock_mcp_client)
-        # Verify ReAct agent was created with the LLM
-        mock_create_react.assert_called_once()
-        call_args = mock_create_react.call_args
-        assert call_args[0][0] is mock_llm
-        # Verify agent was invoked
-        mock_agent.invoke.assert_called_once()
+        assert result == expected
+        assert isinstance(result, list)
+        assert len(result) == 1
+        assert result[0].category == "Broken Access Control"
 
-    @patch("ia_forense.agents.specialists.guardian.create_react_agent")
-    @patch("ia_forense.agents.specialists.guardian.get_langchain_tools")
-    def test_step2_receives_evidence_and_produces_findings(
-        self, mock_get_tools, mock_create_react, mock_llm, mock_mcp_client,
-        sample_heatmap, sample_threat_model,
+    def test_run_guardian_invokes_chain_with_prompt_values(
+        self, mock_llm, sample_heatmap
     ):
-        """Step 2 receives evidence_summary from step 1 and produces FindingsList."""
-        from ia_forense.agents.specialists.guardian import run_guardian_two_step
+        """run_guardian passes heatmap, code_context, valid_files, threat_model,
+        and graphify_report into the chain."""
+        structured = _bind_structured_output(mock_llm, FindingsList(findings=[]))
 
-        mock_get_tools.return_value = [Mock()]
-
-        evidence_text = (
-            "Evidence: PUT /api/Products/:id lacks auth middleware. "
-            "gitnexus_impact shows 5 upstream callers. blast_radius: Systemic. "
-            "Data flow: HTTP PUT -> router -> changeProductChallenge -> db.update()"
-        )
-        mock_agent = Mock()
-        mock_agent.invoke.return_value = {
-            "messages": [HumanMessage(content="start"), AIMessage(content=evidence_text)]
-        }
-        mock_create_react.return_value = mock_agent
-
-        expected_findings = FindingsList(findings=[_make_valid_finding()])
-        structured_llm = _bind_structured_output(mock_llm, expected_findings)
-
-        findings, degraded = run_guardian_two_step(
-            mock_llm, mock_mcp_client, sample_heatmap, sample_threat_model,
+        run_guardian(
+            mock_llm,
+            sample_heatmap,
+            "ctx",
+            valid_files=["src/a.py"],
+            threat_model={"attack_surfaces": ["API"]},
         )
 
-        # Verify step 2: structured output was configured with FindingsList
-        mock_llm.with_structured_output.assert_called_with(FindingsList)
+        assert len(structured.invoke_calls) == 1
+        # The chain renders the prompt template into a ChatPromptValue before
+        # invoking the structured LLM, so assert on the rendered content.
+        rendered = str(structured.invoke_calls[0])
+        assert "ctx" in rendered
+        assert "src/a.py" in rendered
+        assert "API" in rendered
 
-        # Verify step 2 was invoked (evidence flows through the prompt chain)
-        assert len(structured_llm.invoke_calls) == 1
 
-        # Verify result is the findings list
-        assert findings == expected_findings.findings
-        assert len(findings) == 1
-        assert degraded is False
+# ---------------------------------------------------------------------------
+# graphify_report parameter tests
+# ---------------------------------------------------------------------------
 
-    @patch("ia_forense.agents.specialists.guardian.create_react_agent")
-    @patch("ia_forense.agents.specialists.guardian.get_langchain_tools")
-    def test_blast_radius_populated_from_impact_evidence(
-        self, mock_get_tools, mock_create_react, mock_llm, mock_mcp_client,
-        sample_heatmap, sample_threat_model,
+class TestGuardianGraphifyReportParam:
+    """Verify graphify_report is accepted as an optional parameter."""
+
+    def test_run_guardian_without_graphify_report_uses_placeholder(
+        self, mock_llm, sample_heatmap
     ):
-        """blast_radius is populated when gitnexus_impact data is in evidence."""
-        from ia_forense.agents.specialists.guardian import run_guardian_two_step
+        """Omitting graphify_report still produces a valid (placeholder) value."""
+        structured = _bind_structured_output(mock_llm, FindingsList(findings=[]))
 
-        mock_get_tools.return_value = [Mock()]
+        run_guardian(mock_llm, sample_heatmap, "ctx")
 
-        evidence_text = (
-            "gitnexus_impact(target='changeProductChallenge', direction='upstream') "
-            "returned: 5 direct callers, risk_level=high, blast_radius=Systemic. "
-            "Data flow: PUT -> router -> handler -> db"
-        )
-        mock_agent = Mock()
-        mock_agent.invoke.return_value = {
-            "messages": [AIMessage(content=evidence_text)]
-        }
-        mock_create_react.return_value = mock_agent
+        rendered = str(structured.invoke_calls[0])
+        assert "No Graphify report available." in rendered
 
-        finding_with_blast = _make_valid_finding(blast_radius="Systemic")
-        expected = FindingsList(findings=[finding_with_blast])
-        _bind_structured_output(mock_llm, expected)
-
-        findings, degraded = run_guardian_two_step(
-            mock_llm, mock_mcp_client, sample_heatmap, sample_threat_model,
-        )
-
-        assert findings[0].blast_radius == "Systemic"
-
-    @patch("ia_forense.agents.specialists.guardian.create_react_agent")
-    @patch("ia_forense.agents.specialists.guardian.get_langchain_tools")
-    def test_empty_evidence_produces_empty_findings(
-        self, mock_get_tools, mock_create_react, mock_llm, mock_mcp_client,
-        sample_heatmap, sample_threat_model,
+    def test_run_guardian_with_graphify_report_passes_it_through(
+        self, mock_llm, sample_heatmap
     ):
-        """Empty evidence from step 1 -> empty FindingsList from step 2."""
-        from ia_forense.agents.specialists.guardian import run_guardian_two_step
+        """A non-None graphify_report is forwarded unchanged to the chain."""
+        structured = _bind_structured_output(mock_llm, FindingsList(findings=[]))
+        report = "## Symbol graph server.ts: changeProductChallenge (line 340)"
 
-        mock_get_tools.return_value = [Mock()]
+        run_guardian(mock_llm, sample_heatmap, "ctx", graphify_report=report)
 
-        mock_agent = Mock()
-        mock_agent.invoke.return_value = {
-            "messages": [AIMessage(content="No verifiable traces found.")]
-        }
-        mock_create_react.return_value = mock_agent
-
-        empty_findings = FindingsList(findings=[])
-        _bind_structured_output(mock_llm, empty_findings)
-
-        findings, degraded = run_guardian_two_step(
-            mock_llm, mock_mcp_client, sample_heatmap, sample_threat_model,
-        )
-
-        assert findings == []
-        assert degraded is False
-
-    @patch("ia_forense.agents.specialists.guardian.create_react_agent")
-    @patch("ia_forense.agents.specialists.guardian.get_langchain_tools")
-    def test_no_tool_calls_still_proceeds_to_step2(
-        self, mock_get_tools, mock_create_react, mock_llm, mock_mcp_client,
-        sample_heatmap, sample_threat_model,
-    ):
-        """Agent returns no tool calls -> still proceeds to step 2."""
-        from ia_forense.agents.specialists.guardian import run_guardian_two_step
-
-        mock_get_tools.return_value = [Mock()]
-
-        # Agent responds directly without using tools
-        mock_agent = Mock()
-        mock_agent.invoke.return_value = {
-            "messages": [AIMessage(content="Heatmap shows no actionable findings.")]
-        }
-        mock_create_react.return_value = mock_agent
-
-        empty_findings = FindingsList(findings=[])
-        structured_llm = _bind_structured_output(mock_llm, empty_findings)
-
-        findings, degraded = run_guardian_two_step(
-            mock_llm, mock_mcp_client, sample_heatmap, sample_threat_model,
-        )
-
-        # Step 2 was still called
-        assert len(structured_llm.invoke_calls) == 1
-        assert findings == []
+        rendered = str(structured.invoke_calls[0])
+        assert report in rendered
 
 
-class TestGuardianTwoStepFallback:
-    """Tests for Guardian fallback when MCP client raises."""
+# ---------------------------------------------------------------------------
+# Edge cases
+# ---------------------------------------------------------------------------
 
-    @patch("ia_forense.agents.specialists.guardian.get_langchain_tools")
-    def test_mcp_client_raises_falls_back_to_code_context(
-        self, mock_get_tools, mock_llm, sample_heatmap, sample_threat_model,
-    ):
-        """When MCP client raises, falls back to code_context and degraded=True."""
-        from ia_forense.agents.specialists.guardian import run_guardian_two_step
+class TestGuardianEdgeCases:
+    """Verify behaviour on empty/malformed inputs."""
 
-        mock_mcp_client = MagicMock()
-        mock_get_tools.side_effect = RuntimeError("MCP subprocess crashed")
+    def test_empty_heatmap_passes_through(self, mock_llm):
+        """An empty heatmap still runs the chain and returns any LLM findings."""
+        _bind_structured_output(mock_llm, FindingsList(findings=[]))
 
-        fallback_findings = FindingsList(findings=[_make_valid_finding(blast_radius=None)])
-        _bind_structured_output(mock_llm, fallback_findings)
+        result = run_guardian(mock_llm, {}, "")
 
-        code_context = "def handler(req): db.query(f'SELECT * FROM users WHERE id={req.id}')"
-        findings, degraded = run_guardian_two_step(
-            mock_llm, mock_mcp_client, sample_heatmap, sample_threat_model,
-            code_context=code_context,
-        )
+        assert isinstance(result, list)
+        assert result == []
 
-        assert degraded is True
-        assert len(findings) == 1
-        assert findings[0].blast_radius is None
+    def test_empty_code_context_passes_through(self, mock_llm, sample_heatmap):
+        """Empty code context should not crash run_guardian."""
+        _bind_structured_output(mock_llm, FindingsList(findings=[]))
 
-    @patch("ia_forense.agents.specialists.guardian.create_react_agent")
-    @patch("ia_forense.agents.specialists.guardian.get_langchain_tools")
-    def test_normal_path_returns_degraded_false(
-        self, mock_get_tools, mock_create_react, mock_llm, mock_mcp_client,
-        sample_heatmap, sample_threat_model,
-    ):
-        """Normal two-step path returns degraded=False."""
-        from ia_forense.agents.specialists.guardian import run_guardian_two_step
+        result = run_guardian(mock_llm, sample_heatmap, "")
 
-        mock_get_tools.return_value = [Mock()]
-        mock_agent = Mock()
-        mock_agent.invoke.return_value = {
-            "messages": [AIMessage(content="Evidence gathered")]
-        }
-        mock_create_react.return_value = mock_agent
+        assert isinstance(result, list)
 
-        expected = FindingsList(findings=[_make_valid_finding()])
-        _bind_structured_output(mock_llm, expected)
+    def test_empty_findings_result(self, mock_llm, sample_heatmap):
+        """When the LLM returns no findings, run_guardian returns an empty list."""
+        _bind_structured_output(mock_llm, FindingsList(findings=[]))
 
-        findings, degraded = run_guardian_two_step(
-            mock_llm, mock_mcp_client, sample_heatmap, sample_threat_model,
-        )
+        result = run_guardian(mock_llm, sample_heatmap, "ctx")
 
-        assert degraded is False
-        assert len(findings) == 1
+        assert result == []
 
+    def test_none_valid_files_defaults_to_empty(self, mock_llm, sample_heatmap):
+        """Passing valid_files=None does not crash (defaults to [])."""
+        structured = _bind_structured_output(mock_llm, FindingsList(findings=[]))
 
-class TestGuardianGatherPrompt:
-    """Tests for the GUARDIAN_GATHER_PROMPT content."""
+        run_guardian(mock_llm, sample_heatmap, "ctx", valid_files=None)
 
-    def test_gather_prompt_contains_tool_strategy(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_GATHER_PROMPT
-        assert "gitnexus_context" in GUARDIAN_GATHER_PROMPT
-        assert "gitnexus_impact" in GUARDIAN_GATHER_PROMPT
-        assert "gitnexus_read_file" in GUARDIAN_GATHER_PROMPT
+        assert len(structured.invoke_calls) == 1
 
-    def test_gather_prompt_enforces_read_limit(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_GATHER_PROMPT
-        assert "50" in GUARDIAN_GATHER_PROMPT
+    def test_none_threat_model_defaults_to_empty(self, mock_llm, sample_heatmap):
+        """Passing threat_model=None does not crash (defaults to {})."""
+        structured = _bind_structured_output(mock_llm, FindingsList(findings=[]))
 
-    def test_gather_prompt_requires_impact_before_blast_radius(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_GATHER_PROMPT
-        assert "impact" in GUARDIAN_GATHER_PROMPT.lower()
-        assert "blast_radius" in GUARDIAN_GATHER_PROMPT
+        run_guardian(mock_llm, sample_heatmap, "ctx", threat_model=None)
 
-    def test_gather_prompt_discards_unverifiable(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_GATHER_PROMPT
-        assert "discard" in GUARDIAN_GATHER_PROMPT.lower() or "DISCARD" in GUARDIAN_GATHER_PROMPT
+        assert len(structured.invoke_calls) == 1
 
-    def test_gather_prompt_does_not_contain_code_context(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_GATHER_PROMPT
-        assert "{code_context}" not in GUARDIAN_GATHER_PROMPT
+    def test_multiple_findings_preserved(self, mock_llm, sample_heatmap):
+        """All findings returned by the LLM are preserved in order."""
+        findings = [
+            _make_valid_finding(issue_title="Issue A"),
+            _make_valid_finding(
+                issue_title="Issue B",
+                start_line=10,
+                end_line=20,
+                category="Injection",
+            ),
+        ]
+        _bind_structured_output(mock_llm, FindingsList(findings=findings))
 
-    def test_gather_prompt_does_not_contain_valid_files(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_GATHER_PROMPT
-        assert "{valid_files}" not in GUARDIAN_GATHER_PROMPT
+        result = run_guardian(mock_llm, sample_heatmap, "ctx")
 
-
-class TestGuardianFinalizePrompt:
-    """Tests for the GUARDIAN_FINALIZE_PROMPT content."""
-
-    def test_finalize_prompt_uses_evidence_summary(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_FINALIZE_PROMPT
-        assert "{evidence_summary}" in GUARDIAN_FINALIZE_PROMPT
-
-    def test_finalize_prompt_does_not_reference_tools(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_FINALIZE_PROMPT
-        assert "gitnexus" not in GUARDIAN_FINALIZE_PROMPT.lower()
-        assert "mcp" not in GUARDIAN_FINALIZE_PROMPT.lower()
-
-    def test_finalize_prompt_references_findings_list(self):
-        from ia_forense.agents.specialists.guardian import GUARDIAN_FINALIZE_PROMPT
-        assert "finding" in GUARDIAN_FINALIZE_PROMPT.lower()
+        assert len(result) == 2
+        assert result[0].issue_title == "Issue A"
+        assert result[1].issue_title == "Issue B"

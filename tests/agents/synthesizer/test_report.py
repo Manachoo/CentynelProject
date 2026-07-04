@@ -500,7 +500,7 @@ class TestRegression:
 # ===========================================================================
 
 class TestDegradationNotice:
-    """Tests for the degradation notice in reports when GitNexus fails."""
+    """Tests for the degradation notice in reports when Graphify fails."""
 
     def test_degraded_true_appends_notice_to_report(self):
         """When degraded=True, report contains the degradation notice."""
@@ -521,11 +521,11 @@ class TestDegradationNotice:
         """When degraded=True with a reason, the reason appears in the footer."""
         findings = [_make_finding()]
         report = generate_report(
-            findings, degraded=True, degraded_reason="GitNexus indexing failed"
+            findings, degraded=True, degraded_reason="Graphify analysis failed"
         )
 
         assert "análisis degradado" in report
-        assert "GitNexus indexing failed" in report
+        assert "Graphify analysis failed" in report
 
     def test_degraded_notice_on_empty_findings(self):
         """Degradation notice appears even when no findings are produced."""

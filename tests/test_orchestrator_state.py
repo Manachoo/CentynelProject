@@ -1,7 +1,7 @@
-"""Tests for new GitNexus-related fields on OrchestratorState.
+"""Tests for Graphify-related fields on OrchestratorState.
 
-Verifies that OrchestratorState accepts repo_path, gitnexus_available,
-degraded, and degraded_reason fields as defined in the GitNexus integration spec.
+Verifies that OrchestratorState accepts repo_path, use_graphify,
+degraded, and degraded_reason fields as defined in the Graphify integration spec.
 """
 
 from typing import get_type_hints
@@ -9,18 +9,18 @@ from typing import get_type_hints
 from ia_forense.agents.orchestrator.graph import OrchestratorState
 
 
-class TestOrchestratorStateGitNexusFields:
-    """Verify OrchestratorState includes GitNexus integration fields."""
+class TestOrchestratorStateGraphifyFields:
+    """Verify OrchestratorState includes Graphify integration fields."""
 
     def test_repo_path_field_exists(self):
         """OrchestratorState has a repo_path field."""
         hints = get_type_hints(OrchestratorState, include_extras=True)
         assert "repo_path" in hints
 
-    def test_gitnexus_available_field_exists(self):
-        """OrchestratorState has a gitnexus_available field."""
+    def test_use_graphify_field_exists(self):
+        """OrchestratorState has a use_graphify field."""
         hints = get_type_hints(OrchestratorState, include_extras=True)
-        assert "gitnexus_available" in hints
+        assert "use_graphify" in hints
 
     def test_degraded_field_exists(self):
         """OrchestratorState has a degraded field."""
@@ -32,8 +32,8 @@ class TestOrchestratorStateGitNexusFields:
         hints = get_type_hints(OrchestratorState, include_extras=True)
         assert "degraded_reason" in hints
 
-    def test_state_accepts_gitnexus_fields(self):
-        """OrchestratorState can be instantiated with all new GitNexus fields."""
+    def test_state_accepts_graphify_fields(self):
+        """OrchestratorState can be instantiated with all Graphify fields."""
         state: OrchestratorState = {
             "heatmap": {},
             "code_context": "",
@@ -42,12 +42,12 @@ class TestOrchestratorStateGitNexusFields:
             "findings": [],
             "report": "",
             "repo_path": "/tmp/repo",
-            "gitnexus_available": True,
+            "use_graphify": True,
             "degraded": False,
             "degraded_reason": None,
         }
         assert state["repo_path"] == "/tmp/repo"
-        assert state["gitnexus_available"] is True
+        assert state["use_graphify"] is True
         assert state["degraded"] is False
         assert state["degraded_reason"] is None
 
@@ -61,7 +61,7 @@ class TestOrchestratorStateGitNexusFields:
             "findings": [],
             "report": "",
             "repo_path": None,
-            "gitnexus_available": False,
+            "use_graphify": False,
             "degraded": False,
             "degraded_reason": None,
         }
@@ -77,9 +77,9 @@ class TestOrchestratorStateGitNexusFields:
             "findings": [],
             "report": "",
             "repo_path": "/tmp/repo",
-            "gitnexus_available": False,
+            "use_graphify": False,
             "degraded": True,
-            "degraded_reason": "gitnexus analyze timed out after 120s",
+            "degraded_reason": "graphify extract timed out after 120s",
         }
         assert state["degraded"] is True
         assert "timed out" in state["degraded_reason"]

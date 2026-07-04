@@ -23,7 +23,7 @@ services:
       context: .
       dockerfile: Dockerfile
     image: ia-forense:latest
-    command: ["echo", "Audit image built"]
+    entrypoint: ["echo", "Audit image built"]
 
   # ── PostgreSQL (Supabase-compatible in local dev) ──────────────
   db:
@@ -101,6 +101,20 @@ services:
       redis:
         condition: service_healthy
     command: celery -A api.tasks.celery_app worker --loglevel=info --concurrency=1
+
+  # ── Next.js Frontend (SaaS MVP) ────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    volumes:
+      # Mount the frontend directory to enable Hot Module Replacement (HMR)
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - api
 
 volumes:
   # Named volume for Postgres data.

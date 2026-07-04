@@ -30,9 +30,9 @@ venv/
 env/
 .conda/
 
-# ── Node (GitNexus, frontend) ────────────────────────────────────
+# ── Node (legacy frontend) / Graphify output ─────────────────────
 **/node_modules/
-GitNexus/
+graphify-out/
 frontend/
 
 # ── Legacy code ──────────────────────────────────────────────────

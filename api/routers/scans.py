@@ -58,6 +58,9 @@ async def submit_scan(
         user_id=user_id,
         repo_url=body.repo_url,
         github_token=body.github_token,
+        api_key=body.api_key,
+        provider=body.provider,
+        model_name=body.model_name,
     )
 
     return ScanSubmitResponse(message="Scan queued", scan_id=scan_id)

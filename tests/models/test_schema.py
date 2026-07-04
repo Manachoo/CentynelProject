@@ -349,7 +349,7 @@ class TestThreatModel:
 
 
 # ---------------------------------------------------------------------------
-# Optional blast_radius tests (GitNexus integration)
+# Optional blast_radius tests (Graphify integration)
 # ---------------------------------------------------------------------------
 
 class TestOptionalBlastRadius:

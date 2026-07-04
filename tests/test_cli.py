@@ -206,7 +206,7 @@ class TestAuditCommand:
     def test_audit_passes_repo_path_to_run_audit(
         self, monkeypatch: pytest.MonkeyPatch, _mock_deps,
     ):
-        """The CLI must pass repo_path to run_audit so GitNexus can index the repo."""
+        """The CLI must pass repo_path to run_audit so Graphify can index the repo."""
         monkeypatch.setenv("IA_API_KEY", "test-key")
         monkeypatch.delenv("IA_PROVIDER", raising=False)
         monkeypatch.delenv("IA_MODEL", raising=False)

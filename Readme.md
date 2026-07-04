@@ -58,7 +58,10 @@ idea/
 │   └── architecture/              # audit-system-design, rfc-001-supabase-migration
 │
 ├── temps/                         # Audit samples and diagnostics
-└── GitNexus/                      # MCP tools for Git analysis
+├── graphify-out/                  # Graphify code graph analysis output
+└── .centynel/                     # Local logs and reports
+    ├── logs/                     # Audit run logs
+    └── reports/                  # Generated report artifacts
 ```
 
 ## Current Status

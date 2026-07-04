@@ -17,6 +17,7 @@ dependencies = [
     "typer>=0.9.0",
     "rich>=13.0",
     "python-dotenv>=1.0",
+    "graphify",
 ]
 
 [project.optional-dependencies]
@@ -36,11 +37,11 @@ all = [
 ]
 
 [project.scripts]
-ia-forense = "ia_forense.cli:app"
+centynel = "ia_forense.cli:app"
 
 [tool.setuptools.packages.find]
 include = ["ia_forense*"]
-exclude = ["tests*", "_legacy*", "backend*", "GitNexus*"]
+exclude = ["tests*", "_legacy*", "backend*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

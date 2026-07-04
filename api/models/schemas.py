@@ -23,6 +23,9 @@ class ScanSubmitRequest(BaseModel):
         None,
         description="Personal access token for private repos. Never stored.",
     )
+    api_key: str = Field(..., description="API Key for the selected LLM provider.")
+    provider: str = Field(default="openrouter", description="LLM Provider (openrouter, openai, anthropic, google).")
+    model_name: Optional[str] = Field(None, description="Specific model to use (e.g., anthropic/claude-3.5-sonnet).")
 
 
 class WebhookPayload(BaseModel):

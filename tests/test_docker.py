@@ -1,9 +1,10 @@
-"""Validate Dockerfile and .dockerignore for GitNexus integration.
+"""Validate Dockerfile and .dockerignore for the Graphify-based audit image.
 
-Ensures the Docker image includes Node.js 22, gitnexus@1.6.5, and the
-correct base image / entrypoint as specified in the GitNexus integration
-design doc. Also verifies .dockerignore excludes the vendored GitNexus
-directory to keep build context lean.
+Ensures the Docker image installs Graphify (pip package), git, and
+ca-certificates on top of ``python:3.12-slim`` with the ``centynel``
+entrypoint — as specified after the GitNexus → Graphify migration. Also
+verifies .dockerignore keeps build context lean (no Node.js / GitNexus
+artifacts).
 """
 
 from pathlib import Path
@@ -30,40 +31,54 @@ def dockerignore_content() -> str:
 
 
 class TestDockerfileStructure:
-    """Validate Dockerfile contains required GitNexus integration layers."""
+    """Validate Dockerfile contains the Graphify integration layer."""
 
     def test_base_image_is_python_312_slim(self, dockerfile_content: str):
         """Dockerfile uses python:3.12-slim as base image."""
         assert "FROM python:3.12-slim" in dockerfile_content
 
-    def test_nodesource_setup_for_nodejs_22(self, dockerfile_content: str):
-        """Dockerfile installs Node.js 22 via NodeSource setup script."""
-        assert "deb.nodesource.com/setup_22" in dockerfile_content
-
-    def test_nodejs_installed(self, dockerfile_content: str):
-        """Dockerfile installs the nodejs package via apt-get."""
-        assert "apt-get install" in dockerfile_content
-        assert "nodejs" in dockerfile_content
-
-    def test_gitnexus_global_install(self, dockerfile_content: str):
-        """Dockerfile installs gitnexus@1.6.5 globally via npm."""
-        assert "npm install -g gitnexus@1.6.5" in dockerfile_content
+    def test_graphify_pip_install(self, dockerfile_content: str):
+        """Dockerfile installs graphify via pip with --no-cache-dir."""
+        assert "pip install --no-cache-dir graphify" in dockerfile_content
 
     def test_pip_install_with_all_extras(self, dockerfile_content: str):
         """Dockerfile installs ia-forense with [all] extras (all LLM providers)."""
+        assert 'pip install' in dockerfile_content
         assert "[all]" in dockerfile_content
 
-    def test_entrypoint_is_ia_forense(self, dockerfile_content: str):
-        """Dockerfile ENTRYPOINT is ia-forense."""
-        assert 'ENTRYPOINT ["ia-forense"]' in dockerfile_content
+    def test_editable_install(self, dockerfile_content: str):
+        """Dockerfile installs ia-forense from the local package (editable)."""
+        assert "-e" in dockerfile_content or "editable" in dockerfile_content.lower()
 
-    def test_curl_in_system_deps(self, dockerfile_content: str):
-        """Dockerfile includes curl in system deps (needed for NodeSource)."""
-        assert "curl" in dockerfile_content
+    def test_entrypoint_is_centynel(self, dockerfile_content: str):
+        """Dockerfile ENTRYPOINT is centynel."""
+        assert 'ENTRYPOINT ["centynel"]' in dockerfile_content
 
     def test_git_in_system_deps(self, dockerfile_content: str):
         """Dockerfile includes git in system deps (needed for repo cloning)."""
+        assert "apt-get install" in dockerfile_content
         assert "git" in dockerfile_content
+
+    def test_ca_certificates_in_system_deps(self, dockerfile_content: str):
+        """Dockerfile includes ca-certificates in system deps (TLS verification)."""
+        assert "ca-certificates" in dockerfile_content
+
+    def test_no_gitnexus_anywhere(self, dockerfile_content: str):
+        """Dockerfile must NOT reference gitnexus anywhere (migration complete)."""
+        assert "gitnexus" not in dockerfile_content.lower()
+        assert "GitNexus" not in dockerfile_content
+
+    def test_no_npm_install_anywhere(self, dockerfile_content: str):
+        """Dockerfile must NOT run npm install (no Node.js toolchain)."""
+        assert "npm install" not in dockerfile_content
+        assert "npm" not in dockerfile_content.lower()
+
+    def test_no_nodejs_or_nodesource(self, dockerfile_content: str):
+        """Dockerfile must NOT install nodejs or use nodesource setup."""
+        dockerfile_lower = dockerfile_content.lower()
+        assert "nodejs" not in dockerfile_lower
+        assert "nodesource" not in dockerfile_lower
+        assert "deb.nodesource.com" not in dockerfile_content
 
     def test_no_tier_build_args(self, dockerfile_content: str):
         """Dockerfile has no ARG for tier — single universal image."""
@@ -76,11 +91,7 @@ class TestDockerfileStructure:
 
 
 class TestDockerignoreExclusions:
-    """Validate .dockerignore excludes GitNexus vendored copy and other bloat."""
-
-    def test_gitnexus_directory_excluded(self, dockerignore_content: str):
-        """GitNexus/ vendored copy is excluded from build context."""
-        assert "GitNexus/" in dockerignore_content
+    """Validate .dockerignore excludes bloat from the build context."""
 
     def test_git_directory_excluded(self, dockerignore_content: str):
         """.git/ directory is excluded from build context."""

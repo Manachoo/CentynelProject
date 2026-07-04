@@ -16,6 +16,7 @@ ia_forense.egg-info/top_level.txt
 ia_forense/agents/__init__.py
 ia_forense/agents/orchestrator/__init__.py
 ia_forense/agents/orchestrator/graph.py
+ia_forense/agents/orchestrator/threat_model.py
 ia_forense/agents/prompts/__init__.py
 ia_forense/agents/prompts/anti_hallucination.py
 ia_forense/agents/specialists/__init__.py
@@ -24,6 +25,10 @@ ia_forense/agents/specialists/hunter.py
 ia_forense/agents/specialists/inquisitor.py
 ia_forense/agents/synthesizer/__init__.py
 ia_forense/agents/synthesizer/report.py
+ia_forense/gitnexus/__init__.py
+ia_forense/gitnexus/client.py
+ia_forense/gitnexus/indexer.py
+ia_forense/gitnexus/langchain_tools.py
 ia_forense/llm/__init__.py
 ia_forense/llm/factory.py
 ia_forense/models/__init__.py
@@ -33,5 +38,7 @@ ia_forense/pipeline/ingest.py
 tests/test_cli.py
 tests/test_code_context.py
 tests/test_config.py
+tests/test_docker.py
 tests/test_docker_runner.py
+tests/test_orchestrator_state.py
 tests/test_output.py
