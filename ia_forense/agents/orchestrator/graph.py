@@ -243,12 +243,9 @@ def _run_sast_summarizer_node(
         Dict with ``findings`` list and ``sast_summary`` dict.
     """
     try:
-        kwargs: Dict[str, Any] = {
-            "valid_files": state.get("valid_files", []),
-        }
         if usage_handler is not None:
-            kwargs["usage_handler"] = usage_handler
-        return run_sast_summarizer(state, llm, **kwargs)
+            return run_sast_summarizer(state, llm, usage_handler=usage_handler)
+        return run_sast_summarizer(state, llm)
     except Exception:
         logger.exception("SAST summarizer agent failed")
         return {"findings": [], "sast_summary": None}
