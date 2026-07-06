@@ -16,6 +16,7 @@ from ia_forense.agents.orchestrator.graph import (
     compile_orchestrator,
     run_audit,
     _synthesize_node,
+    _route_after_specialists,
 )
 from ia_forense.models.schema import AuditFinding, FindingsList
 
@@ -36,9 +37,9 @@ def mock_llm():
 
 @pytest.fixture
 def sample_heatmap():
-    """Sample SAST heatmap for testing."""
+    """Sample SAST heatmap for testing (empty sast_findings by default)."""
     return {
-        "sast_findings": ["Potential SQL injection at src/app.py:42"],
+        "sast_findings": [],
         "hotspots": ["src/app.py", "src/controllers/"],
         "status": "completed",
     }
@@ -193,18 +194,22 @@ class TestOrchestratorFanIn:
     """Tests for the fan-in logic that collects findings from specialists."""
 
     def test_fan_in_edges_to_synthesize(self, mock_llm):
-        """Test that all specialist nodes connect to synthesize."""
+        """Test that the sast_summarizer node connects to synthesize.
+
+        Specialists (guardian, hunter, inquisitor) use conditional edges
+        that route to either sast_summarizer or synthesize based on
+        ``_route_after_specialists``.
+        """
         graph = build_orchestrator_graph(mock_llm)
 
-        # Check edges to synthesize
+        # Check direct edges to synthesize
         synthesize_edges = [
             edge for edge in graph.edges if edge[1] == "synthesize"
         ]
-
         source_nodes = {edge[0] for edge in synthesize_edges}
-        assert "guardian" in source_nodes
-        assert "hunter" in source_nodes
-        assert "inquisitor" in source_nodes
+
+        # sast_summarizer always connects directly to synthesize
+        assert "sast_summarizer" in source_nodes
 
     def test_synthesize_connects_to_end(self, mock_llm):
         """Test that synthesize node connects to END."""
@@ -888,3 +893,433 @@ class TestValidateFindings:
         # src/api/users.py finding should be dropped
         assert "IDOR" not in result["report"]
         assert "SQL Injection" in result["report"]
+
+
+# ---------------------------------------------------------------------------
+# SAST Summarizer integration tests (Phase 3)
+# ---------------------------------------------------------------------------
+
+class TestRouteAfterSpecialists:
+    """Tests for _route_after_specialists conditional edge function."""
+
+    def test_route_with_sast_findings_returns_summarizer(self):
+        """When sast_findings is non-empty, route to 'sast_summarizer'."""
+        state = {"heatmap": {"sast_findings": [{"check_id": "x"}]}}
+        assert _route_after_specialists(state) == "sast_summarizer"
+
+    def test_route_with_empty_sast_findings_returns_synthesize(self):
+        """When sast_findings is empty, route to 'synthesize'."""
+        state = {"heatmap": {"sast_findings": []}}
+        assert _route_after_specialists(state) == "synthesize"
+
+    def test_route_with_missing_sast_findings_returns_synthesize(self):
+        """When heatmap has no sast_findings key, route to 'synthesize'."""
+        state = {"heatmap": {}}
+        assert _route_after_specialists(state) == "synthesize"
+
+    def test_route_with_missing_heatmap_returns_synthesize(self):
+        """When state has no heatmap at all, route to 'synthesize'."""
+        state = {}
+        assert _route_after_specialists(state) == "synthesize"
+
+
+class TestSASTSummarizerGraphNode:
+    """Tests for the sast_summarizer node presence in the graph."""
+
+    def test_graph_has_sast_summarizer_node(self, mock_llm):
+        """The graph should contain a 'sast_summarizer' node."""
+        graph = build_orchestrator_graph(mock_llm)
+        node_names = set(graph.nodes.keys())
+        assert "sast_summarizer" in node_names
+
+    def test_sast_summarizer_connects_to_synthesize(self, mock_llm):
+        """The sast_summarizer node should have an edge to synthesize."""
+        from langgraph.graph import END
+        graph = build_orchestrator_graph(mock_llm)
+        synthesize_edges = [
+            edge for edge in graph.edges if edge[1] == "synthesize"
+        ]
+        source_nodes = {edge[0] for edge in synthesize_edges}
+        assert "sast_summarizer" in source_nodes
+
+
+class TestSASTSummarizerSkipWhenEmpty:
+    """Test that the sast_summarizer node is skipped when sast_findings is empty."""
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_empty_sast_skips_summarizer(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_heatmap,  # contains sast_findings as list of strings, but we override
+        sample_code_context,
+        sample_findings,
+    ):
+        """When heatmap has empty sast_findings, the summarizer node is never called."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
+
+        # Override heatmap to have empty sast_findings
+        heatmap = {"sast_findings": [], "hotspots": []}
+        run_audit(mock_llm, heatmap, sample_code_context)
+        mock_sast_summarizer.assert_not_called()
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_callback_does_not_include_sast_when_empty(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_code_context,
+        sample_findings,
+    ):
+        """When sast_findings is empty, 'sast_summarizer' is not in callback node names."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
+
+        heatmap = {"sast_findings": [], "hotspots": []}
+        callback = Mock()
+        run_audit(mock_llm, heatmap, sample_code_context, on_node_complete=callback)
+
+        called_nodes = {call.args[0] for call in callback.call_args_list}
+        assert "sast_summarizer" not in called_nodes
+
+
+class TestSASTSummarizerInvokedWhenPresent:
+    """Test that the sast_summarizer node runs when sast_findings is non-empty."""
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_non_empty_sast_invokes_summarizer(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_code_context,
+        sample_findings,
+    ):
+        """When sast_findings is non-empty, the summarizer node is called."""
+        from ia_forense.models.schema import AuditFinding as AF
+
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
+
+        # SAST summarizer returns one confirmed finding with origin
+        confirmed = AF(
+            file_path="src/vuln.py", start_line=1, end_line=2,
+            category="Data Leak", severity="Critical", blast_radius="Isolated",
+            issue_title="SAST finding", data_flow_trace=None,
+            proof_of_concept="PoC.", evidence="Evidence.", suggested_fix="Fix.",
+            origin="semgrep",
+        )
+        mock_sast_summarizer.return_value = {
+            "findings": [confirmed],
+            "sast_summary": {"evaluated": 1, "confirmed": 1, "false_positives": 0, "intentional": 0},
+        }
+
+        heatmap = {
+            "sast_findings": [{"check_id": "x", "path": "src/vuln.py", "start": {"line": 1}}],
+            "hotspots": [],
+        }
+        result = run_audit(mock_llm, heatmap, sample_code_context, valid_files=["src/vuln.py"])
+
+        mock_sast_summarizer.assert_called_once()
+        # The confirmed SAST finding should be in the final state
+        sast_findings = [f for f in result["findings"] if f.origin == "semgrep"]
+        assert len(sast_findings) >= 1
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_callback_includes_sast_when_present(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_code_context,
+        sample_findings,
+    ):
+        """When sast_findings is non-empty, 'sast_summarizer' appears in callback."""
+        from ia_forense.models.schema import AuditFinding as AF
+
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
+        mock_sast_summarizer.return_value = {"findings": [], "sast_summary": None}
+
+        heatmap = {
+            "sast_findings": [{"check_id": "x", "path": "src/vuln.py", "start": {"line": 1}}],
+            "hotspots": [],
+        }
+        callback = Mock()
+        run_audit(mock_llm, heatmap, sample_code_context, on_node_complete=callback, valid_files=["src/vuln.py"])
+
+        called_nodes = {call.args[0] for call in callback.call_args_list}
+        assert "sast_summarizer" in called_nodes
+
+
+# ---------------------------------------------------------------------------
+# E2E and edge case tests (Phase 5 — SAST Summarizer)
+# ---------------------------------------------------------------------------
+
+class TestSASTSummarizerEndToEnd:
+    """End-to-end integration tests for the SAST summarizer in run_audit."""
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_run_audit_with_sast_findings_produces_badge_and_summary(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_code_context,
+        sample_findings,
+    ):
+        """E2E: report contains [semgrep] badge and SAST evaluation line."""
+        from ia_forense.models.schema import AuditFinding as AF
+
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = []
+
+        confirmed_sast = AF(
+            file_path="src/vuln.py", start_line=10, end_line=12,
+            category="Data Leak", severity="Critical", blast_radius="Systemic",
+            issue_title="Hardcoded AWS key in config",
+            data_flow_trace=None,
+            proof_of_concept="Attacker reads the key from public repo.",
+            evidence="AWS_SECRET_ACCESS_KEY hardcoded in src/vuln.py.",
+            suggested_fix="Use environment variables for secrets.",
+            origin="semgrep",
+        )
+        mock_sast_summarizer.return_value = {
+            "findings": [confirmed_sast],
+            "sast_summary": {
+                "evaluated": 51,
+                "confirmed": 1,
+                "false_positives": 49,
+                "intentional": 1,
+            },
+        }
+
+        heatmap = {
+            "sast_findings": [
+                {"check_id": "x", "path": "src/vuln.py", "start": {"line": 10}, "end": {"line": 12},
+                 "extra": {"severity": "ERROR", "message": "AWS key"}},
+            ],
+            "hotspots": ["src/vuln.py"],
+        }
+
+        result = run_audit(
+            mock_llm, heatmap, sample_code_context,
+            valid_files=["src/app.py", "src/api/users.py", "src/vuln.py"],
+        )
+
+        report = result["report"]
+        assert "[semgrep]" in report
+        assert "SAST evaluation" in report
+        assert "51" in report
+        assert "1 confirmed" in report
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_run_audit_empty_sast_skips_node(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_code_context,
+        sample_findings,
+    ):
+        """E2E: when sast_findings is empty, summarizer node never runs."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
+
+        heatmap = {"sast_findings": [], "hotspots": []}
+        result = run_audit(mock_llm, heatmap, sample_code_context, valid_files=["src/app.py"])
+
+        mock_sast_summarizer.assert_not_called()
+        assert "SAST evaluation" not in result["report"]
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_run_audit_single_tool_only_trivy(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_code_context,
+    ):
+        """E2E: Only Trivy findings present — single tool works."""
+        from ia_forense.models.schema import AuditFinding as AF
+
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = []
+        mock_hunter.return_value = []
+        mock_inquisitor.return_value = []
+
+        confirmed = AF(
+            file_path="package-lock.json", start_line=1, end_line=2,
+            category="Dependency Vulnerability", severity="Critical", blast_radius="Modular",
+            issue_title="Vulnerable dependency lodash@4.17.20",
+            data_flow_trace=None,
+            proof_of_concept="Attacker exploits CVE in lodash prototype pollution.",
+            evidence="lodash 4.17.20 has CVE-2021-23337.",
+            suggested_fix="Upgrade lodash to 4.17.21+.",
+            origin="trivy",
+        )
+        mock_sast_summarizer.return_value = {
+            "findings": [confirmed],
+            "sast_summary": {"evaluated": 8, "confirmed": 1, "false_positives": 7, "intentional": 0},
+        }
+
+        heatmap = {
+            "sast_findings": [
+                {"Target": "package-lock.json", "Vulnerability": {
+                    "Severity": "CRITICAL", "PkgName": "lodash", "VulnerabilityID": "CVE-2021-23337"}},
+            ],
+        }
+        result = run_audit(
+            mock_llm, heatmap, sample_code_context,
+            valid_files=["package-lock.json"],
+        )
+
+        report = result["report"]
+        assert "[trivy]" in report
+        assert "Dependency Vulnerability" in report
+        assert "8" in report
+
+
+class TestSASTSummarizerTokenTracking:
+    """Verify the usage_handler is forwarded to the summarizer LLM call."""
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_usage_handler_aggregates_summarizer_tokens(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_code_context,
+        sample_findings,
+    ):
+        """When usage_handler is provided, summarizer node receives it."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = []
+        mock_sast_summarizer.return_value = {"findings": [], "sast_summary": None}
+
+        heatmap = {
+            "sast_findings": [{"check_id": "x", "path": "src/vuln.py", "start": {"line": 1}}],
+            "hotspots": [],
+        }
+
+        handler = Mock()
+        handler.usage_metadata = {
+            "test-model": {"input_tokens": 100, "output_tokens": 50, "total_tokens": 150},
+        }
+
+        run_audit(
+            mock_llm, heatmap, sample_code_context,
+            valid_files=["src/vuln.py"],
+            usage_handler=handler,
+        )
+
+        # Verify run_sast_summarizer was called with usage_handler kwarg
+        mock_sast_summarizer.assert_called_once()
+        call_kwargs = mock_sast_summarizer.call_args.kwargs
+        assert "usage_handler" in call_kwargs
+        assert call_kwargs["usage_handler"] is handler
+
+
+class TestSASTSummarizerNullSafety:
+    """Verify null safety for sast_summary in reports."""
+
+    @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
+    @patch("ia_forense.agents.orchestrator.graph.run_guardian")
+    @patch("ia_forense.agents.orchestrator.graph.run_hunter")
+    @patch("ia_forense.agents.orchestrator.graph.run_inquisitor")
+    @patch("ia_forense.agents.orchestrator.graph.run_sast_summarizer")
+    def test_sast_summary_none_when_no_findings(
+        self,
+        mock_sast_summarizer,
+        mock_inquisitor,
+        mock_hunter,
+        mock_guardian,
+        mock_threat_modeling,
+        mock_llm,
+        sample_code_context,
+        sample_findings,
+    ):
+        """When the summarizer is skipped, sast_summary stays None and report has no SAST line."""
+        mock_threat_modeling.return_value = {"threat_model": {}}
+        mock_guardian.return_value = [sample_findings[0]]
+        mock_hunter.return_value = [sample_findings[1]]
+        mock_inquisitor.return_value = [sample_findings[0]]
+
+        heatmap = {"sast_findings": [], "hotspots": []}
+        result = run_audit(mock_llm, heatmap, sample_code_context, valid_files=["src/app.py"])
+
+        mock_sast_summarizer.assert_not_called()
+        assert "SAST evaluation" not in result["report"]

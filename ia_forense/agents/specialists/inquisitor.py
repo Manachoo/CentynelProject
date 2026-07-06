@@ -11,6 +11,7 @@ Supports two execution modes:
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -83,6 +84,7 @@ def create_inquisitor_agent(
     llm: BaseChatModel,
     *,
     prompt: Optional[ChatPromptTemplate] = None,
+    use_structured: bool = True,
 ) -> Any:
     """Create an Inquisitor agent bound to the AuditFinding structured output.
 
@@ -90,6 +92,11 @@ def create_inquisitor_agent(
         llm: A LangChain chat model that supports ``with_structured_output``.
         prompt: Optional custom prompt template. Defaults to the built-in
             Inquisidor system + human prompt.
+        use_structured: When ``True`` (default), bind the model with
+            ``with_structured_output(FindingsList)``. When ``False``, return a
+            raw chain (``prompt | llm``) whose output must be parsed manually
+            — used as a fallback for models that return HTTP 200 with
+            ``choices: null`` when given a ``response_format`` payload.
 
     Returns:
         A LangChain chain (Runnable) that accepts ``{"heatmap": ..., "code_context": ...}``
@@ -103,8 +110,23 @@ def create_inquisitor_agent(
             ]
         )
 
-    structured_llm = llm.with_structured_output(FindingsList)
-    return prompt | structured_llm
+    if use_structured:
+        structured_llm = llm.with_structured_output(FindingsList)
+        return prompt | structured_llm
+
+    # Fallback for models that don't support structured output.
+    raw_chain = prompt | llm
+
+    def _parse_raw(raw_response) -> FindingsList:
+        content = (
+            raw_response.content
+            if hasattr(raw_response, "content")
+            else str(raw_response)
+        )
+        data = json.loads(content)
+        return FindingsList.model_validate(data)
+
+    return raw_chain | _parse_raw
 
 
 def run_inquisitor(
@@ -115,6 +137,7 @@ def run_inquisitor(
     valid_files: Optional[List[str]] = None,
     threat_model: Optional[Dict[str, Any]] = None,
     prompt: Optional[ChatPromptTemplate] = None,
+    usage_handler: Optional[Any] = None,
 ) -> List[AuditFinding]:
     """Convenience function to run the Inquisitor agent synchronously.
 
@@ -125,19 +148,37 @@ def run_inquisitor(
         valid_files: Optional list of valid file paths for anti-hallucination.
         threat_model: Optional threat model dict for prompt augmentation.
         prompt: Optional custom prompt template.
+        usage_handler: Optional ``UsageMetadataCallbackHandler`` (or any callback
+            handler) attached to every LLM ``invoke()`` via
+            ``config={"callbacks": [...]}`` so token usage is captured for
+            OpenAI-compatible providers (OpenRouter included). When ``None``
+            (default) no callbacks are attached and behaviour is unchanged.
 
     Returns:
         A list of ``AuditFinding`` objects with logic/access control vulnerability details.
     """
-    chain = create_inquisitor_agent(llm, prompt=prompt)
-    result = chain.invoke(
-        {
-            "heatmap": str(heatmap),
-            "code_context": code_context,
-            "valid_files": format_file_inventory(valid_files or []),
-            "threat_model": format_threat_model(threat_model or {}),
-        }
-    )
-    return result.findings
+    chain = create_inquisitor_agent(llm, prompt=prompt, use_structured=True)
+    inputs = {
+        "heatmap": str(heatmap),
+        "code_context": code_context,
+        "valid_files": format_file_inventory(valid_files or []),
+        "threat_model": format_threat_model(threat_model or {}),
+    }
+    invoke_kwargs: Dict[str, Any] = {}
+    if usage_handler is not None:
+        invoke_kwargs["config"] = {"callbacks": [usage_handler]}
+    try:
+        result = chain.invoke(inputs, **invoke_kwargs)
+        return result.findings
+    except (TypeError, Exception) as e:
+        # Structured output not supported by this model (e.g. OpenRouter
+        # models returning HTTP 200 with choices: null). Retry with manual
+        # JSON parsing of the raw AIMessage content.
+        logger.warning(
+            "Structured output failed (%s), retrying with manual JSON parsing", e
+        )
+        chain = create_inquisitor_agent(llm, prompt=prompt, use_structured=False)
+        result = chain.invoke(inputs, **invoke_kwargs)
+        return result.findings
 
 

@@ -18,6 +18,7 @@ from typing_extensions import NotRequired, TypedDict
 from ia_forense.agents.specialists.guardian import run_guardian
 from ia_forense.agents.specialists.hunter import run_hunter
 from ia_forense.agents.specialists.inquisitor import run_inquisitor
+from ia_forense.agents.sast_summarizer.runner import run_sast_summarizer
 from ia_forense.agents.synthesizer.report import generate_report
 from ia_forense.agents.orchestrator.threat_model import (
     format_threat_model,
@@ -49,6 +50,13 @@ class OrchestratorState(TypedDict):
     threat_model: Dict[str, Any]
     findings: Annotated[List[AuditFinding], add]
     report: str
+    # SAST summarizer result: counts of evaluated/confirmed/false_positives/intentional.
+    # Populated by the sast_summarizer node; None when the node is skipped.
+    sast_summary: NotRequired[Optional[Dict[str, int]]]
+    # Aggregated token usage collected across all LLM calls in the run.
+    # Populated by ``run_audit`` after the graph finishes from the shared
+    # ``UsageMetadataCallbackHandler``. Shape: ``{input_tokens, output_tokens, total_tokens}``.
+    token_usage: NotRequired[Optional[Dict[str, int]]]
     # Graphify integration fields
     use_graphify: NotRequired[bool]
     repo_path: NotRequired[Optional[str]]
@@ -92,35 +100,58 @@ def _run_graphify_node(state: OrchestratorState) -> Dict[str, Any]:
         }
 
 
-def _run_threat_modeling_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:
+def _run_threat_modeling_node(
+    state: OrchestratorState,
+    llm: BaseChatModel,
+    usage_handler: Optional[Any] = None,
+) -> Dict[str, Any]:
     """Execute the threat modeling pre-analysis agent.
 
     Args:
         state: Current graph state.
         llm: Chat model with structured output support.
+        usage_handler: Optional callback handler attached to the LLM call to
+            capture token usage (passed through to ``run_threat_modeling``).
 
     Returns:
         Dict with ``threat_model`` key containing the model dump or empty dict.
     """
-    return run_threat_modeling(llm, state["heatmap"], state["code_context"])
+    return run_threat_modeling(
+        llm, state["heatmap"], state["code_context"],
+        usage_handler=usage_handler,
+    )
 
 
-def _run_guardian_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:
+def _run_guardian_node(
+    state: OrchestratorState,
+    llm: BaseChatModel,
+    usage_handler: Optional[Any] = None,
+) -> Dict[str, Any]:
     """Execute the Guardian specialist agent.
 
     Args:
         state: Current graph state.
         llm: Chat model with structured output support.
+        usage_handler: Optional callback handler attached to the LLM call to
+            capture token usage (passed through to ``run_guardian``).
 
     Returns:
         Dict with ``findings`` key and optional ``degraded`` flag update.
     """
     try:
+        # Build kwargs so the ``usage_handler`` kwarg is only forwarded when
+        # actually set — keeps the specialist call signature identical to the
+        # original when no handler is used (preserves existing tests asserting
+        # exact call kwargs).
+        kwargs: Dict[str, Any] = {
+            "valid_files": state.get("valid_files", []),
+            "threat_model": state.get("threat_model", {}),
+            "graphify_report": state.get("graphify_report"),
+        }
+        if usage_handler is not None:
+            kwargs["usage_handler"] = usage_handler
         findings_list = run_guardian(
-            llm, state["heatmap"], state.get("code_context", ""),
-            valid_files=state.get("valid_files", []),
-            threat_model=state.get("threat_model", {}),
-            graphify_report=state.get("graphify_report")
+            llm, state["heatmap"], state.get("code_context", ""), **kwargs
         )
         return {"findings": findings_list}
     except Exception:
@@ -128,21 +159,31 @@ def _run_guardian_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str
         return {"findings": []}
 
 
-def _run_hunter_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:
+def _run_hunter_node(
+    state: OrchestratorState,
+    llm: BaseChatModel,
+    usage_handler: Optional[Any] = None,
+) -> Dict[str, Any]:
     """Execute the Hunter specialist agent.
 
     Args:
         state: Current graph state.
         llm: Chat model with structured output support.
+        usage_handler: Optional callback handler attached to the LLM call to
+            capture token usage (passed through to ``run_hunter``).
 
     Returns:
         Dict with ``findings`` key.
     """
     try:
+        kwargs: Dict[str, Any] = {
+            "valid_files": state.get("valid_files", []),
+            "threat_model": state.get("threat_model", {}),
+        }
+        if usage_handler is not None:
+            kwargs["usage_handler"] = usage_handler
         findings_list = run_hunter(
-            llm, state["heatmap"], state.get("code_context", ""),
-            valid_files=state.get("valid_files", []),
-            threat_model=state.get("threat_model", {})
+            llm, state["heatmap"], state.get("code_context", ""), **kwargs
         )
         return {"findings": findings_list}
     except Exception:
@@ -150,26 +191,80 @@ def _run_hunter_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, 
         return {"findings": []}
 
 
-def _run_inquisitor_node(state: OrchestratorState, llm: BaseChatModel) -> Dict[str, Any]:
+def _run_inquisitor_node(
+    state: OrchestratorState,
+    llm: BaseChatModel,
+    usage_handler: Optional[Any] = None,
+) -> Dict[str, Any]:
     """Execute the Inquisitor specialist agent.
 
     Args:
         state: Current graph state.
         llm: Chat model with structured output support.
+        usage_handler: Optional callback handler attached to the LLM call to
+            capture token usage (passed through to ``run_inquisitor``).
 
     Returns:
         Dict with ``findings`` key.
     """
     try:
+        kwargs: Dict[str, Any] = {
+            "valid_files": state.get("valid_files", []),
+            "threat_model": state.get("threat_model", {}),
+        }
+        if usage_handler is not None:
+            kwargs["usage_handler"] = usage_handler
         findings_list = run_inquisitor(
-            llm, state["heatmap"], state.get("code_context", ""),
-            valid_files=state.get("valid_files", []),
-            threat_model=state.get("threat_model", {})
+            llm, state["heatmap"], state.get("code_context", ""), **kwargs
         )
         return {"findings": findings_list}
     except Exception:
         logger.exception("Inquisitor agent failed")
         return {"findings": []}
+
+
+def _run_sast_summarizer_node(
+    state: OrchestratorState,
+    llm: BaseChatModel,
+    usage_handler: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Execute the SAST summarizer agent to evaluate raw SAST findings.
+
+    Calls ``run_sast_summarizer`` with the current state. On any exception,
+    returns an empty result so the pipeline continues.
+
+    Args:
+        state: Current graph state (must include ``heatmap`` and ``valid_files``).
+        llm: Chat model with structured output support.
+        usage_handler: Optional callback handler attached to the LLM call to
+            capture token usage.
+
+    Returns:
+        Dict with ``findings`` list and ``sast_summary`` dict.
+    """
+    try:
+        kwargs: Dict[str, Any] = {
+            "valid_files": state.get("valid_files", []),
+        }
+        if usage_handler is not None:
+            kwargs["usage_handler"] = usage_handler
+        return run_sast_summarizer(state, llm, **kwargs)
+    except Exception:
+        logger.exception("SAST summarizer agent failed")
+        return {"findings": [], "sast_summary": None}
+
+
+def _route_after_specialists(state: OrchestratorState) -> str:
+    """Decide whether to run the SAST summarizer or go directly to synthesize.
+
+    Args:
+        state: Current graph state.
+
+    Returns:
+        '"sast_summarizer"' if raw SAST findings are present, '"synthesize"' otherwise.
+    """
+    sast_findings = state.get("heatmap", {}).get("sast_findings", [])
+    return "sast_summarizer" if sast_findings else "synthesize"
 
 
 def _validate_findings(
@@ -208,6 +303,9 @@ def _validate_findings(
 def _synthesize_node(
     state: OrchestratorState,
     llm: Optional[BaseChatModel] = None,
+    *,
+    usage_handler: Optional[Any] = None,
+    sast_summary: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Any]:
     """Run the synthesizer to deduplicate and generate the final report.
 
@@ -220,6 +318,10 @@ def _synthesize_node(
     Args:
         state: Current graph state with aggregated findings.
         llm: Optional chat model for semantic deduplication.
+        usage_handler: Optional callback handler forwarded to the semantic
+            dedup LLM merge calls so token usage is captured.
+        sast_summary: Optional SAST evaluation counts forwarded to the report
+            generator for the summary line.
 
     Returns:
         Dict with ``report`` key containing the Markdown report.
@@ -232,11 +334,17 @@ def _synthesize_node(
     # Post-validation: drop findings referencing non-existent files.
     findings = _validate_findings(findings, valid_files)
 
+    # Use sast_summary from state if not explicitly passed
+    if sast_summary is None:
+        sast_summary = state.get("sast_summary")
+
     report = generate_report(
         findings,
         llm=llm,
         degraded=state.get("degraded", False),
         degraded_reason=state.get("degraded_reason"),
+        usage_handler=usage_handler,
+        sast_summary=sast_summary,
     )
     return {"report": report}
 
@@ -244,6 +352,8 @@ def _synthesize_node(
 def build_orchestrator_graph(
     llm: BaseChatModel,
     on_node_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+    *,
+    usage_handler: Optional[Any] = None,
 ) -> StateGraph:
     """Build the LangGraph StateGraph for the audit orchestrator.
 
@@ -266,6 +376,10 @@ def build_orchestrator_graph(
         on_node_complete: Optional callback invoked after each node completes.
             Receives ``(node_name, result_dict)``.  Defaults to ``None``
             (no callback).
+        usage_handler: Optional callback handler (e.g.
+            ``UsageMetadataCallbackHandler``) forwarded to every LLM call in
+            every node so token usage is captured across OpenAI-compatible
+            providers. Defaults to ``None`` (no usage tracking).
 
     Returns:
         A compiled LangGraph ``CompiledStateGraph`` ready for invocation.
@@ -281,27 +395,32 @@ def build_orchestrator_graph(
         return result
 
     def threat_modeling_node(state: OrchestratorState) -> Dict[str, Any]:
-        result = _run_threat_modeling_node(state, llm)
+        result = _run_threat_modeling_node(state, llm, usage_handler)
         _maybe_notify("threat_modeling", result)
         return result
 
     def guardian_node(state: OrchestratorState) -> Dict[str, Any]:
-        result = _run_guardian_node(state, llm)
+        result = _run_guardian_node(state, llm, usage_handler)
         _maybe_notify("guardian", result)
         return result
 
     def hunter_node(state: OrchestratorState) -> Dict[str, Any]:
-        result = _run_hunter_node(state, llm)
+        result = _run_hunter_node(state, llm, usage_handler)
         _maybe_notify("hunter", result)
         return result
 
     def inquisitor_node(state: OrchestratorState) -> Dict[str, Any]:
-        result = _run_inquisitor_node(state, llm)
+        result = _run_inquisitor_node(state, llm, usage_handler)
         _maybe_notify("inquisitor", result)
         return result
 
+    def sast_summarizer_node(state: OrchestratorState) -> Dict[str, Any]:
+        result = _run_sast_summarizer_node(state, llm, usage_handler)
+        _maybe_notify("sast_summarizer", result)
+        return result
+
     def synthesize_node(state: OrchestratorState) -> Dict[str, Any]:
-        result = _synthesize_node(state, llm=llm)
+        result = _synthesize_node(state, llm=llm, sast_summary=state.get("sast_summary"), usage_handler=usage_handler)
         _maybe_notify("synthesize", result)
         return result
 
@@ -313,6 +432,7 @@ def build_orchestrator_graph(
     workflow.add_node("guardian", guardian_node)
     workflow.add_node("hunter", hunter_node)
     workflow.add_node("inquisitor", inquisitor_node)
+    workflow.add_node("sast_summarizer", sast_summarizer_node)
     workflow.add_node("synthesize", synthesize_node)
 
     # Indexing runs first
@@ -324,10 +444,15 @@ def build_orchestrator_graph(
     workflow.add_edge("threat_modeling", "hunter")
     workflow.add_edge("threat_modeling", "inquisitor")
 
-    # Fan-in: all specialists -> synthesize
-    workflow.add_edge("guardian", "synthesize")
-    workflow.add_edge("hunter", "synthesize")
-    workflow.add_edge("inquisitor", "synthesize")
+    # Fan-in: conditional routing from specialists
+    # Each specialist -> route_after_specialists -> sast_summarizer OR synthesize
+    route_destinations = {"sast_summarizer": "sast_summarizer", "synthesize": "synthesize"}
+    workflow.add_conditional_edges("guardian", _route_after_specialists, route_destinations)
+    workflow.add_conditional_edges("hunter", _route_after_specialists, route_destinations)
+    workflow.add_conditional_edges("inquisitor", _route_after_specialists, route_destinations)
+
+    # SAST summarizer -> synthesize
+    workflow.add_edge("sast_summarizer", "synthesize")
 
     # Synthesize -> END
     workflow.add_edge("synthesize", END)
@@ -338,18 +463,46 @@ def build_orchestrator_graph(
 def compile_orchestrator(
     llm: BaseChatModel,
     on_node_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+    *,
+    usage_handler: Optional[Any] = None,
 ) -> Any:
     """Build and compile the orchestrator graph.
 
     Args:
         llm: Chat model with structured output support.
         on_node_complete: Optional callback invoked after each node completes.
+        usage_handler: Optional callback handler forwarded to every LLM call
+            in every node to capture token usage. Defaults to ``None``.
 
     Returns:
         A compiled LangGraph graph ready for ``.invoke()``.
     """
-    workflow = build_orchestrator_graph(llm, on_node_complete=on_node_complete)
+    workflow = build_orchestrator_graph(
+        llm, on_node_complete=on_node_complete, usage_handler=usage_handler,
+    )
     return workflow.compile()
+
+
+def _aggregate_usage(handler: Optional[Any]) -> Dict[str, int]:
+    """Sum token usage totals across every model tracked by *handler*.
+
+    ``UsageMetadataCallbackHandler.usage_metadata`` is a dict keyed by model
+    name, where each value carries ``input_tokens`` / ``output_tokens`` /
+    ``total_tokens``. This helper sums across all models so the CLI can show
+    a single total regardless of how many models were used in the run.
+
+    Returns an empty dict when *handler* is ``None`` or nothing was tracked.
+    """
+    if handler is None:
+        return {}
+
+    aggregated = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+    usage = getattr(handler, "usage_metadata", {}) or {}
+    for _model, meta in usage.items():
+        aggregated["input_tokens"] += int(meta.get("input_tokens", 0))
+        aggregated["output_tokens"] += int(meta.get("output_tokens", 0))
+        aggregated["total_tokens"] += int(meta.get("total_tokens", 0))
+    return aggregated
 
 
 def run_audit(
@@ -361,6 +514,7 @@ def run_audit(
     repo_path: Optional[str] = None,
     use_graphify: bool = True,
     on_node_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+    usage_handler: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Run the full audit orchestrator pipeline.
 
@@ -376,18 +530,32 @@ def run_audit(
         use_graphify: Whether to enable Graphify indexing (defaults to True).
         on_node_complete: Optional callback invoked after each node completes.
             Receives ``(node_name, result_dict)``.  Defaults to ``None``.
+        usage_handler: Optional ``UsageMetadataCallbackHandler`` (or any
+            callback handler) attached to every LLM call so token usage is
+            captured across OpenAI-compatible providers (OpenRouter included).
+            After the run, the aggregated totals are returned in the result
+            dict under the ``token_usage`` key. Defaults to ``None`` (no
+            tracking, behaviour unchanged).
 
     Returns:
-        Final state dict containing ``findings`` and ``report``.
+        Final state dict containing ``findings``, ``report`` and
+        ``token_usage`` (when *usage_handler* was provided).
     """
-    app = compile_orchestrator(llm, on_node_complete=on_node_complete)
-    return app.invoke({
+    app = compile_orchestrator(
+        llm,
+        on_node_complete=on_node_complete,
+        usage_handler=usage_handler,
+    )
+    result = app.invoke({
         "heatmap": heatmap,
         "code_context": code_context,
         "valid_files": valid_files or [],
         "threat_model": {},
         "findings": [],
         "report": "",
+        "sast_summary": None,
         "repo_path": repo_path,
         "use_graphify": use_graphify,
     })
+    result["token_usage"] = _aggregate_usage(usage_handler)
+    return result

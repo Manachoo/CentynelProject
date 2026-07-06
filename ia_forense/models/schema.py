@@ -2,7 +2,7 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Categories that are static/configuration issues — no dynamic source-to-sink trace needed.
-DATA_FLOW_TRACE_EXEMPT_CATEGORIES = frozenset({"Data Leak", "Cryptographic Failure"})
+DATA_FLOW_TRACE_EXEMPT_CATEGORIES = frozenset({"Data Leak", "Cryptographic Failure", "Dependency Vulnerability"})
 
 # Known placeholder values that LLMs sometimes emit instead of real content.
 _PLACEHOLDER_BLOCKLIST = frozenset({
@@ -12,7 +12,7 @@ _PLACEHOLDER_BLOCKLIST = frozenset({
 
 _VALID_CATEGORIES = frozenset({
     "Injection", "Broken Access Control", "Cryptographic Failure",
-    "Data Leak", "Race Condition", "Trust Boundary",
+    "Data Leak", "Race Condition", "Trust Boundary", "Dependency Vulnerability",
 })
 
 # Maps common LLM subcategory outputs to their canonical parent category.
@@ -77,6 +77,11 @@ _CATEGORY_ALIASES: dict[str, str] = {
     "unsafe deserialization": "Trust Boundary",
     "mass assignment": "Trust Boundary",
     "prototype pollution": "Trust Boundary",
+    # Dependency Vulnerability variants (Trivy CVEs)
+    "vulnerability": "Dependency Vulnerability",
+    "cve": "Dependency Vulnerability",
+    "dependency": "Dependency Vulnerability",
+    "vulnerable dependency": "Dependency Vulnerability",
 }
 
 
@@ -84,11 +89,15 @@ class AuditFinding(BaseModel):
     file_path: str = Field(min_length=3, description="Ruta del archivo afectado principal")
     start_line: int = Field(description="Línea de inicio del bloque de código vulnerable")
     end_line: int = Field(description="Línea final del bloque de código vulnerable (permite reemplazo exacto futuro)")
-    category: Literal["Injection", "Broken Access Control", "Cryptographic Failure", "Data Leak", "Race Condition", "Trust Boundary"]
+    category: Literal["Injection", "Broken Access Control", "Cryptographic Failure", "Data Leak", "Race Condition", "Trust Boundary", "Dependency Vulnerability"]
     severity: Literal["Critical", "Warning", "Suggestion"]
     blast_radius: Optional[Literal["Isolated", "Modular", "Systemic"]] = Field(
         default=None,
         description="Impact scope of the finding. Populated by impact analysis; None in degraded/fallback mode."
+    )
+    origin: Optional[Literal["semgrep", "gitleaks", "trivy"]] = Field(
+        default=None,
+        description="SAST tool that produced this finding. None for agent-generated findings."
     )
     issue_title: str = Field(min_length=3, description="Título corto y preciso del problema")
 
@@ -192,4 +201,54 @@ class ThreatModel(BaseModel):
     recommended_focus_areas: List[str] = Field(
         default_factory=list,
         description="Guidance for specialists on where to look closely."
+    )
+
+
+# ---------------------------------------------------------------------------
+# SAST Summarizer models (for batch LLM evaluation of raw SAST findings)
+# ---------------------------------------------------------------------------
+
+
+class SASTVerdictSummary(BaseModel):
+    """Numeric summary of SAST finding evaluations returned by the LLM."""
+    total_evaluated: int = Field(ge=0, description="Total number of findings evaluated.")
+    confirmed: int = Field(ge=0, description="Findings classified as CONFIRMED.")
+    false_positives: int = Field(ge=0, description="Findings classified as FALSE_POSITIVE.")
+    intentional: int = Field(ge=0, description="Findings classified as INTENTIONAL.")
+
+
+class SASTVerdict(BaseModel):
+    """A single LLM verdict on one raw SAST finding.
+
+    The ``finding_index`` links this verdict back to the original entry in
+    ``state["heatmap"]["sast_findings"]``. ``audit_finding`` must be populated
+    when ``verdict == "CONFIRMED"``; it may be ``None`` for FALSE_POSITIVE
+    and INTENTIONAL (no AuditFinding is constructed for discarded findings).
+    """
+    finding_index: int = Field(ge=0, description="Index into the original sast_findings list.")
+    verdict: Literal["CONFIRMED", "FALSE_POSITIVE", "INTENTIONAL"]
+    reasoning: str = Field(min_length=3, description="Why this verdict was reached.")
+    audit_finding: Optional[AuditFinding] = Field(
+        default=None,
+        description="Required when verdict == 'CONFIRMED'. None for discarded findings.",
+    )
+
+    @model_validator(mode="after")
+    def _enforce_confirmed_has_audit_finding(self) -> "SASTVerdict":
+        """Require audit_finding when verdict is CONFIRMED."""
+        if self.verdict == "CONFIRMED" and self.audit_finding is None:
+            raise ValueError(
+                "audit_finding is required when verdict == 'CONFIRMED'."
+            )
+        return self
+
+
+class SASTVerdictList(BaseModel):
+    """Wrapper for LLM structured output returning a batch of SAST verdicts."""
+    verdicts: List[SASTVerdict] = Field(
+        default_factory=list,
+        description="One verdict per raw SAST finding, ordered by finding_index.",
+    )
+    summary: SASTVerdictSummary = Field(
+        description="Counters for evaluated/confirmed/false_positives/intentional.",
     )

@@ -3,6 +3,7 @@
 import importlib
 from typing import Any
 
+from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langchain_core.language_models.chat_models import BaseChatModel
 
 from ia_forense.config import AuditConfig
@@ -63,3 +64,20 @@ def create_llm(config: AuditConfig) -> BaseChatModel:
     chat_class = getattr(mod, info["class"])
     extra_kwargs = info.get("kwargs", {})
     return chat_class(model=model_name, api_key=config.api_key, **extra_kwargs)
+
+
+def create_usage_handler() -> UsageMetadataCallbackHandler:
+    """Create a token usage callback handler compatible with all OpenAI-style providers.
+
+    ``UsageMetadataCallbackHandler`` reads ``AIMessage.usage_metadata`` from each
+    LLM response, so it works with native OpenAI, OpenRouter, and any other
+    OpenAI-compatible provider that returns a ``usage`` block in the response
+    body. The handler accumulates totals across every call it is attached to
+    via ``config={"callbacks": [handler]}``.
+
+    Returns:
+        A reusable ``UsageMetadataCallbackHandler`` instance. After all calls
+        complete, read ``handler.usage_metadata`` (a dict keyed by model name)
+        to obtain ``input_tokens`` / ``output_tokens`` / ``total_tokens``.
+    """
+    return UsageMetadataCallbackHandler()

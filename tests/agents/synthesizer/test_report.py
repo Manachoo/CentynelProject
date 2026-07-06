@@ -44,6 +44,7 @@ def _make_finding(
     proof_of_concept: str = "PoC description here",
     evidence: str = "Technical evidence here",
     suggested_fix: str = "Apply parameterized queries",
+    origin: str | None = None,
 ) -> AuditFinding:
     """Create a valid AuditFinding with sensible defaults."""
     return AuditFinding(
@@ -53,6 +54,7 @@ def _make_finding(
         category=category,
         severity=severity,
         blast_radius=blast_radius,
+        origin=origin,
         issue_title=issue_title,
         data_flow_trace=data_flow_trace,
         proof_of_concept=proof_of_concept,
@@ -550,3 +552,103 @@ class TestDegradationNotice:
         report = generate_report(findings)
 
         assert "análisis degradado" not in report
+
+
+# ===========================================================================
+# SAST origin badge + summary line tests (Phase 4 — SAST Summarizer)
+# ===========================================================================
+
+class TestSASTOriginBadge:
+    """Verify the [origin] badge is rendered in finding titles."""
+
+    def test_origin_badge_semgrep_in_report(self):
+        """AuditFinding with origin='semgrep' renders [semgrep] badge."""
+        finding = _make_finding(origin="semgrep", issue_title="Eval injection")
+        report = generate_report([finding])
+        assert "[semgrep]" in report
+
+    def test_origin_badge_gitleaks_in_report(self):
+        """AuditFinding with origin='gitleaks' renders [gitleaks] badge."""
+        finding = _make_finding(
+            origin="gitleaks",
+            category="Data Leak",
+            issue_title="Hardcoded secret",
+            data_flow_trace=None,
+        )
+        report = generate_report([finding])
+        assert "[gitleaks]" in report
+
+    def test_origin_badge_trivy_in_report(self):
+        """AuditFinding with origin='trivy' renders [trivy] badge."""
+        finding = _make_finding(
+            origin="trivy",
+            category="Dependency Vulnerability",
+            issue_title="Vulnerable dependency",
+            data_flow_trace=None,
+        )
+        report = generate_report([finding])
+        assert "[trivy]" in report
+
+    def test_no_origin_no_badge(self):
+        """AuditFinding with origin=None does NOT render any bracket badge."""
+        finding = _make_finding(origin=None, issue_title="SQL Injection")
+        report = generate_report([finding])
+        # The title should appear without any [tool] badge
+        assert "## 1. SQL Injection (Injection)" in report
+        # No bracketed tool names anywhere in the title line
+        assert "[semgrep]" not in report
+        assert "[gitleaks]" not in report
+        assert "[trivy]" not in report
+
+    def test_origin_badge_appears_in_title_line(self):
+        """The [origin] badge appears on the same line as the issue title."""
+        finding = _make_finding(origin="semgrep", issue_title="Eval injection")
+        report = generate_report([finding])
+        # Find the title line and verify it contains the badge
+        title_line = [line for line in report.split("\n") if "Eval injection" in line]
+        assert len(title_line) >= 1
+        assert "[semgrep]" in title_line[0]
+
+
+class TestSASTSummaryLine:
+    """Verify the SAST evaluation summary line in the report header."""
+
+    def test_sast_summary_line_present(self):
+        """When sast_summary is provided, the report contains the summary line."""
+        finding = _make_finding()
+        sast_summary = {
+            "evaluated": 62,
+            "confirmed": 29,
+            "false_positives": 31,
+            "intentional": 2,
+        }
+        report = generate_report([finding], sast_summary=sast_summary)
+        assert "62" in report
+        assert "SAST" in report or "sast" in report.lower()
+        assert "29" in report
+
+    def test_no_sast_summary_no_line(self):
+        """When sast_summary is None, no SAST summary line appears."""
+        finding = _make_finding()
+        report = generate_report([finding])
+        # Should not contain the SAST evaluation marker
+        assert "SAST evaluation" not in report
+
+    def test_all_false_positives_summary(self):
+        """Summary with 0 confirmed renders '0 confirmed'."""
+        sast_summary = {
+            "evaluated": 51,
+            "confirmed": 0,
+            "false_positives": 51,
+            "intentional": 0,
+        }
+        report = generate_report([], sast_summary=sast_summary)
+        assert "51" in report
+        assert "0" in report
+
+    def test_sast_summary_none_is_default(self):
+        """Without sast_summary kwarg, no SAST line in report (backward compat)."""
+        finding = _make_finding()
+        report = generate_report([finding])
+        assert "hallazgos SAST" not in report
+        assert "SAST evaluation" not in report

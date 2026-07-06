@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import defaultdict
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from langchain_core.language_models import BaseChatModel
 
@@ -167,12 +167,16 @@ def _serialize_finding(f: AuditFinding) -> dict:
 def _merge_group_via_llm(
     group: List[AuditFinding],
     llm: BaseChatModel,
+    usage_handler: Optional[Any] = None,
 ) -> Optional[List[AuditFinding]]:
     """Send a group of findings to the LLM for semantic merging.
 
     Args:
         group: Findings sharing the same ``(file_path, category)``.
         llm: Chat model with structured output support.
+        usage_handler: Optional callback handler attached to the merge LLM call
+            via ``config={"callbacks": [...]}`` to capture token usage. When
+            ``None`` (default) no callbacks are attached.
 
     Returns:
         Merged findings list on success, or ``None`` on any failure
@@ -198,7 +202,10 @@ def _merge_group_via_llm(
             ("human", human_content),
         ]
 
-        result: FindingsList = structured_llm.invoke(messages)
+        invoke_kwargs: dict = {}
+        if usage_handler is not None:
+            invoke_kwargs["config"] = {"callbacks": [usage_handler]}
+        result: FindingsList = structured_llm.invoke(messages, **invoke_kwargs)
 
         if not result.findings:
             logger.warning("LLM returned empty findings for group; triggering fallback")
@@ -214,6 +221,7 @@ def _merge_group_via_llm(
 def deduplicate_semantic(
     findings: List[AuditFinding],
     llm: BaseChatModel,
+    usage_handler: Optional[Any] = None,
 ) -> List[AuditFinding]:
     """Semantic deduplication: group → singleton pass-through → LLM merge → fallback.
 
@@ -225,6 +233,9 @@ def deduplicate_semantic(
     Args:
         findings: Raw findings from all specialist agents.
         llm: Chat model with structured output support.
+        usage_handler: Optional callback handler forwarded to each LLM merge
+            call to capture token usage. When ``None`` (default) no callbacks
+            are attached.
 
     Returns:
         Deduplicated and merged findings list.
@@ -241,7 +252,7 @@ def deduplicate_semantic(
             result.extend(group)
         else:
             # Multi-finding: attempt LLM merge.
-            merged = _merge_group_via_llm(group, llm)
+            merged = _merge_group_via_llm(group, llm, usage_handler=usage_handler)
             if merged is not None and len(merged) > 0:
                 result.extend(merged)
             else:
@@ -257,6 +268,8 @@ def generate_report(
     llm: Optional[BaseChatModel] = None,
     degraded: bool = False,
     degraded_reason: Optional[str] = None,
+    usage_handler: Optional[Any] = None,
+    sast_summary: Optional[Dict[str, int]] = None,
 ) -> str:
     """Generate a Markdown security audit report from raw findings.
 
@@ -272,6 +285,12 @@ def generate_report(
             the original deterministic ``deduplicate()`` is used (backward compat).
         degraded: When True, appends a degradation notice to the report.
         degraded_reason: Optional reason for degradation (included in notice).
+        usage_handler: Optional callback handler forwarded to the semantic
+            dedup LLM merge calls to capture token usage. When ``None``
+            (default) no callbacks are attached.
+        sast_summary: Optional SAST evaluation counts dict with keys
+            ``evaluated``, ``confirmed``, ``false_positives``, ``intentional``.
+            When provided, a summary line is rendered in the report header.
 
     Returns:
         Markdown-formatted audit report string.
@@ -279,7 +298,7 @@ def generate_report(
     raw_count = len(findings)
 
     if llm is not None:
-        deduped = deduplicate_semantic(findings, llm)
+        deduped = deduplicate_semantic(findings, llm, usage_handler=usage_handler)
     else:
         deduped = deduplicate(findings)
 
@@ -287,6 +306,14 @@ def generate_report(
 
     if not sorted_findings:
         report = "# Security Audit Report\n\nNo vulnerabilities found.\n"
+        if sast_summary:
+            s = sast_summary
+            report += (
+                f"**SAST evaluation**: {s['evaluated']} findings evaluated → "
+                f"{s['confirmed']} confirmed, "
+                f"{s['false_positives']} false positives, "
+                f"{s['intentional']} intentional\n"
+            )
         if degraded:
             report += _degradation_footer(degraded_reason)
         return report
@@ -302,10 +329,21 @@ def generate_report(
     else:
         lines.append(f"**Total findings**: {len(deduped)}\n")
 
+    # SAST evaluation summary line (when raw SAST findings were evaluated)
+    if sast_summary:
+        s = sast_summary
+        lines.append(
+            f"**SAST evaluation**: {s['evaluated']} findings evaluated → "
+            f"{s['confirmed']} confirmed, "
+            f"{s['false_positives']} false positives, "
+            f"{s['intentional']} intentional\n"
+        )
+
     lines.append("---\n")
 
     for i, finding in enumerate(sorted_findings, 1):
-        lines.append(f"## {i}. {finding.issue_title} ({finding.category})\n")
+        origin_badge = f" `[{finding.origin}]`" if finding.origin else ""
+        lines.append(f"## {i}. {finding.issue_title} ({finding.category}){origin_badge}\n")
         lines.append(f"**Severity**: {finding.severity}")
         lines.append(f"**Blast Radius**: {finding.blast_radius}\n")
         lines.append(f"**Location**: `{finding.file_path}` (Lines {finding.start_line}-{finding.end_line})\n\n")

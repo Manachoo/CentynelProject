@@ -23,9 +23,20 @@ from ia_forense.centynel_config import (
 )
 from ia_forense.code_context import collect_file_inventory, extract_code_context
 from ia_forense.config import AuditConfig
-from ia_forense.llm.factory import create_llm, PROVIDER_MAP
+from ia_forense.llm.factory import create_llm, create_usage_handler, PROVIDER_MAP
 from ia_forense.output import write_json_report, write_report
 from ia_forense.pipeline.ingest import IngestionPipeline
+from ia_forense.setup_tools import (
+    check_external_tools,
+    check_python_deps,
+    ensure_on_path,
+    ensure_python_scripts_on_path,
+    get_bin_dir,
+    install_gitleaks,
+    install_python_deps,
+    install_trivy,
+    is_on_path,
+)
 
 app = typer.Typer(
     name="ia-forense",
@@ -320,6 +331,14 @@ def audit(
         raise typer.Exit(code=1)
 
     # --- 7. Clone repository + run pipeline ---
+
+    # Ensure .centynel/bin/ is on PATH for this session so SAST binaries
+    # (gitleaks, trivy) downloaded by `centynel setup` are discoverable
+    # even when the user runs `centynel audit` in a fresh process.
+    ensure_on_path(get_bin_dir(), quiet=True)
+    # Also ensure pip-installed CLI tools (semgrep) are on PATH.
+    ensure_python_scripts_on_path()
+
     try:
         with IngestionPipeline(github_url) as pipeline:
             if not quiet:
@@ -706,6 +725,13 @@ def start(
         openrouter_model = config.model or PROVIDER_MAP["openrouter"]["default_model"]
         os.environ["OPENAI_MODEL"] = openrouter_model
 
+    # Ensure .centynel/bin/ is on PATH for this session so SAST binaries
+    # (gitleaks, trivy) downloaded by `centynel setup` are discoverable
+    # even when the user runs `centynel start` in a fresh process.
+    ensure_on_path(get_bin_dir(), quiet=True)
+    # Also ensure pip-installed CLI tools (semgrep) are on PATH.
+    ensure_python_scripts_on_path()
+
     repo_path = Path.cwd()
     provider_label = config.provider
     model_label = config.model or PROVIDER_MAP.get(config.provider, {}).get("default_model", "")
@@ -842,139 +868,131 @@ def start(
     output_path = _centynel_report_path(repo_name, "markdown")
     result: dict = {}
 
-    # Optional token tracking (OpenAI callback only tracks OpenAI-family calls).
-    cb = None
-    try:
-        from langchain_community.callbacks.manager import get_openai_callback
-        cb_ctx = get_openai_callback()
-    except ImportError:
-        import contextlib
-        cb_ctx = contextlib.nullcontext()
+    # Token usage tracker — works across all OpenAI-compatible providers
+    # (native OpenAI, OpenRouter, …) by reading AIMessage.usage_metadata.
+    usage_handler = create_usage_handler()
 
     try:
-        with cb_ctx as cb_result:
-            if hasattr(cb_result, "total_tokens"):
-                cb = cb_result
+        with Live(
+            _render_phases(),
+            refresh_per_second=4,
+            console=console,
+            transient=False,
+        ) as live:
+            # ---------- FASE 1: SAST ----------
+            _phase_start("sast")
+            _set_spinner("sast", "Ejecutando Semgrep...")
+            semgrep_results = IngestionPipeline._run_semgrep(str(repo_path))
+            semgrep_count = len(semgrep_results)
+            _add_detail("sast", f"✓ Semgrep  — {semgrep_count} patrones de seguridad")
 
-            with Live(
-                _render_phases(),
-                refresh_per_second=4,
-                console=console,
-                transient=False,
-            ) as live:
-                # ---------- FASE 1: SAST ----------
-                _phase_start("sast")
-                _set_spinner("sast", "Ejecutando Semgrep...")
-                semgrep_results = IngestionPipeline._run_semgrep(str(repo_path))
-                semgrep_count = len(semgrep_results)
-                _add_detail("sast", f"✓ Semgrep  — {semgrep_count} patrones de seguridad")
+            _set_spinner("sast", "Ejecutando Gitleaks...")
+            gitleaks_results = IngestionPipeline._run_gitleaks(str(repo_path))
+            gitleaks_count = len(gitleaks_results)
+            _add_detail("sast", f"✓ Gitleaks — {gitleaks_count} secrets encontrados")
 
-                _set_spinner("sast", "Ejecutando Gitleaks...")
-                gitleaks_results = IngestionPipeline._run_gitleaks(str(repo_path))
-                gitleaks_count = len(gitleaks_results)
-                _add_detail("sast", f"✓ Gitleaks — {gitleaks_count} secrets encontrados")
+            _set_spinner("sast", "Ejecutando Trivy...")
+            trivy_results = IngestionPipeline._run_trivy(str(repo_path))
+            trivy_count = len(trivy_results)
+            _add_detail("sast", f"✓ Trivy    — {trivy_count} vulnerabilidades en dependencias")
 
-                _set_spinner("sast", "Ejecutando Trivy...")
-                trivy_results = IngestionPipeline._run_trivy(str(repo_path))
-                trivy_count = len(trivy_results)
-                _add_detail("sast", f"✓ Trivy    — {trivy_count} vulnerabilidades en dependencias")
+            all_findings = semgrep_results + gitleaks_results + trivy_results
+            tools_executed = []
+            if semgrep_count or shutil.which("semgrep"):
+                tools_executed.append("semgrep")
+            if gitleaks_count or shutil.which("gitleaks"):
+                tools_executed.append("gitleaks")
+            if trivy_count or shutil.which("trivy"):
+                tools_executed.append("trivy")
 
-                all_findings = semgrep_results + gitleaks_results + trivy_results
-                tools_executed = []
-                if semgrep_count or shutil.which("semgrep"):
-                    tools_executed.append("semgrep")
-                if gitleaks_count or shutil.which("gitleaks"):
-                    tools_executed.append("gitleaks")
-                if trivy_count or shutil.which("trivy"):
-                    tools_executed.append("trivy")
-
-                # Compute hotspots from raw findings.
-                file_counts: dict = {}
-                for finding in all_findings:
-                    fpath = (
-                        finding.get("path")
-                        or finding.get("File")
-                        or finding.get("file")
-                        or finding.get("Location", {}).get("file", "")
-                    )
-                    if fpath:
-                        file_counts[fpath] = file_counts.get(fpath, 0) + 1
-                hotspots = sorted(file_counts, key=file_counts.get, reverse=True)[:10]
-
-                heatmap = {
-                    "sast_findings": all_findings,
-                    "hotspots": hotspots,
-                    "status": "completed" if tools_executed else "no_tools",
-                    "tools_executed": tools_executed,
-                }
-
-                sast_summary = (
-                    f"{len(all_findings)} hallazgos preliminares en {len(hotspots)} archivos"
-                    if all_findings
-                    else "0 hallazgos preliminares"
+            # Compute hotspots from raw findings.
+            file_counts: dict = {}
+            for finding in all_findings:
+                fpath = (
+                    finding.get("path")
+                    or finding.get("File")
+                    or finding.get("file")
+                    or finding.get("Location", {}).get("file", "")
                 )
-                _phase_done("sast", sast_summary)
+                if fpath:
+                    file_counts[fpath] = file_counts.get(fpath, 0) + 1
+            hotspots = sorted(file_counts, key=file_counts.get, reverse=True)[:10]
 
-                # ---------- FASE 2: Code context ----------
-                _phase_start("code")
-                _set_spinner("code", "Extrayendo contexto de código...")
-                code_context = extract_code_context(
-                    repo_path, heatmap, token_budget=config.token_budget
+            heatmap = {
+                "sast_findings": all_findings,
+                "hotspots": hotspots,
+                "status": "completed" if tools_executed else "no_tools",
+                "tools_executed": tools_executed,
+            }
+
+            sast_summary = (
+                f"{len(all_findings)} hallazgos preliminares en {len(hotspots)} archivos"
+                if all_findings
+                else "0 hallazgos preliminares"
+            )
+            _phase_done("sast", sast_summary)
+
+            # ---------- FASE 2: Code context ----------
+            _phase_start("code")
+            _set_spinner("code", "Extrayendo contexto de código...")
+            code_context = extract_code_context(
+                repo_path, heatmap, token_budget=config.token_budget
+            )
+            valid_files = collect_file_inventory(repo_path)
+            header_info["file_count"] = len(valid_files)
+
+            code_kb = max(len(code_context) // 1024, 1)
+            _phase_done("code", f"{code_kb}KB de {len(hotspots)} hotspots")
+
+            # ---------- FASE 3: Agents ----------
+            _phase_start("agents")
+
+            def _agent_callback(node_name: str, node_result: dict) -> None:
+                findings_count = len(node_result.get("findings", []))
+                _update_agent(node_name, "done", findings_count)
+                # Mark the next pending agent as running for a lively feel.
+                for i, (s, n, _name, _c) in enumerate(phases["agents"]["details"]):
+                    if s == "pending":
+                        phases["agents"]["details"][i] = ("running", n, agent_labels.get(n, n), 0)
+                        break
+                live.update(_render_phases())
+
+            # Mark the first agent as running before we invoke the graph.
+            if phases["agents"]["details"]:
+                _s0, _n0, _name0, _c0 = phases["agents"]["details"][0]
+                phases["agents"]["details"][0] = ("running", _n0, _name0, 0)
+
+            from ia_forense.agents.orchestrator.graph import run_audit
+
+            try:
+                result = run_audit(
+                    llm=llm,
+                    heatmap=heatmap,
+                    code_context=code_context,
+                    valid_files=valid_files,
+                    repo_path=str(repo_path),
+                    use_graphify=config.use_graphify,
+                    on_node_complete=_agent_callback,
+                    usage_handler=usage_handler,
                 )
-                valid_files = collect_file_inventory(repo_path)
-                header_info["file_count"] = len(valid_files)
+            except Exception as exc:
+                _phase_done("agents", f"✗ Error en agentes")
+                console.print()
+                console.print(f"[red]Error durante la auditoría:[/red] {exc}")
+                console.print(
+                    "Revisá el último log en [yellow].centynel/logs/[/yellow] para más detalle."
+                )
+                raise typer.Exit(code=1)
 
-                code_kb = max(len(code_context) // 1024, 1)
-                _phase_done("code", f"{code_kb}KB de {len(hotspots)} hotspots")
+            agent_findings = result.get("findings", [])
+            _phase_done("agents", f"{len(agent_findings)} hallazgos encontrados")
 
-                # ---------- FASE 3: Agents ----------
-                _phase_start("agents")
-
-                def _agent_callback(node_name: str, node_result: dict) -> None:
-                    findings_count = len(node_result.get("findings", []))
-                    _update_agent(node_name, "done", findings_count)
-                    # Mark the next pending agent as running for a lively feel.
-                    for i, (s, n, _name, _c) in enumerate(phases["agents"]["details"]):
-                        if s == "pending":
-                            phases["agents"]["details"][i] = ("running", n, agent_labels.get(n, n), 0)
-                            break
-                    live.update(_render_phases())
-
-                # Mark the first agent as running before we invoke the graph.
-                if phases["agents"]["details"]:
-                    _s0, _n0, _name0, _c0 = phases["agents"]["details"][0]
-                    phases["agents"]["details"][0] = ("running", _n0, _name0, 0)
-
-                from ia_forense.agents.orchestrator.graph import run_audit
-
-                try:
-                    result = run_audit(
-                        llm=llm,
-                        heatmap=heatmap,
-                        code_context=code_context,
-                        valid_files=valid_files,
-                        repo_path=str(repo_path),
-                        use_graphify=config.use_graphify,
-                        on_node_complete=_agent_callback,
-                    )
-                except Exception as exc:
-                    _phase_done("agents", f"✗ Error en agentes")
-                    console.print()
-                    console.print(f"[red]Error durante la auditoría:[/red] {exc}")
-                    console.print(
-                        "Revisá el último log en [yellow].centynel/logs/[/yellow] para más detalle."
-                    )
-                    raise typer.Exit(code=1)
-
-                agent_findings = result.get("findings", [])
-                _phase_done("agents", f"{len(agent_findings)} hallazgos encontrados")
-
-                # ---------- FASE 4: Report ----------
-                _phase_start("report")
-                _set_spinner("report", "Generando reporte...")
-                report = result.get("report", "")
-                write_report(report, output_path)
-                _phase_done("report", f"Reporte guardado en {output_path}")
+            # ---------- FASE 4: Report ----------
+            _phase_start("report")
+            _set_spinner("report", "Generando reporte...")
+            report = result.get("report", "")
+            write_report(report, output_path)
+            _phase_done("report", f"Reporte guardado en {output_path}")
     except typer.Exit:
         raise
     except Exception as exc:
@@ -1001,8 +1019,18 @@ def start(
     if suggestion:
         summary_lines.append(f"🟡 {suggestion} sugerencias")
     summary_lines.append(f"📄 {output_path}")
-    if cb is not None:
-        summary_lines.append(f"💰 {cb.total_tokens} tokens · ~${cb.total_cost:.2f} USD")
+
+    # Token usage aggregated by the shared UsageMetadataCallbackHandler.
+    # Reads totals from the audit result so it works with OpenRouter and any
+    # other OpenAI-compatible provider, not only native OpenAI.
+    token_usage = result.get("token_usage") if result else None
+    if token_usage and token_usage.get("total_tokens"):
+        total = token_usage.get("total_tokens", 0)
+        prompt_t = token_usage.get("input_tokens", 0)
+        completion_t = token_usage.get("output_tokens", 0)
+        summary_lines.append(
+            f"🔤 Tokens: {total:,} total ({prompt_t:,} prompt + {completion_t:,} completion)"
+        )
 
     console.print()
     console.print(Panel(
@@ -1010,6 +1038,144 @@ def start(
         title="RESUMEN",
         border_style="green",
     ))
+
+
+@app.command()
+def setup() -> None:
+    """Install and verify all tools required by Centynel.
+
+    Checks that the Python dependencies (graphify, semgrep) and the SAST
+    binaries (gitleaks, trivy) are available. Missing Python deps are
+    installed via pip; missing binaries are either auto-downloaded into
+    ``.centynel/bin/`` (Windows/macOS/Linux amd64 and macOS arm64) or
+    reported with manual install instructions for exotic platforms.
+    """
+    console.print("[bold cyan]🔧 CENTYNEL — Configuración de herramientas[/bold cyan]")
+    console.print()
+
+    # ------------------------------------------------------------------
+    # 1. Python deps: graphify + semgrep
+    # ------------------------------------------------------------------
+    py_deps = check_python_deps()
+    missing_py = [name for name, ok in py_deps.items() if not ok]
+
+    py_lines: list[str] = []
+    if missing_py:
+        console.print(
+            f"  [cyan]⏳[/cyan] Instalando dependencias de Python: "
+            f"{', '.join(missing_py)}"
+        )
+        if not install_python_deps(missing_py):
+            console.print(
+                "  [red]✗[/red] Falló la instalación con pip. "
+                f"Probá: pip install {' '.join(missing_py)}"
+            )
+        # Re-check after install.
+        py_deps = check_python_deps()
+
+    for name in ("graphify", "semgrep"):
+        mark = "[green]✓[/green]" if py_deps.get(name) else "[red]✗[/red]"
+        py_lines.append(f"   {mark} {name:<10} (pip)")
+    console.print("   [bold]Python:[/bold]")
+    for line in py_lines:
+        console.print(line)
+
+    # ------------------------------------------------------------------
+    # 2. External tools: gitleaks + trivy
+    # ------------------------------------------------------------------
+    ext = check_external_tools()
+    downloaded: dict = {}  # name -> path for newly downloaded utils
+
+    console.print()
+    console.print("   [bold]SAST:[/bold]")
+    schema_lines: list[str] = []
+
+    tool_installers = [
+        ("gitleaks", install_gitleaks),
+        ("trivy", install_trivy),
+    ]
+
+    for name, installer in tool_installers:
+        if ext.get(name):
+            # Already on PATH.
+            location = shutil.which(name) or ""
+            note = f"({location})" if location else "(PATH)"
+            schema_lines.append(f"   [green]✓[/green] {name:<10} {note}")
+            continue
+
+        # Missing: try to download.
+        from ia_forense import setup_tools as _st
+
+        is_windows = _st.platform.system().lower() == "windows"
+        if is_windows:
+            console.print(f"  [cyan]⏳[/cyan] Descargando {name}...")
+            binary = installer()
+            if binary is not None:
+                downloaded[name] = binary
+                schema_lines.append(
+                    f"   [green]✓[/green] {name:<10} "
+                    f"(descargado → .centynel\\\\bin\\\\{binary.name})"
+                )
+            else:
+                url_for, _exe = _st._platform_asset(name) or (None, None)
+                hint = (
+                    f"  Descargalo manualmente de {url_for}"
+                    if url_for
+                    else "  Consultá la documentación oficial para instalarlo."
+                )
+                schema_lines.append(
+                    f"   [red]✗[/red] {name:<10} (no instalado)\n{hint}"
+                )
+        else:
+            # Non-Windows: print instructions, do not auto-download.
+            pkg = "gitleaks" if name == "gitleaks" else "trivy"
+            if name == "gitleaks":
+                cmd = "brew install gitleaks  # o: go install github.com/gitleaks/gitleaks/v8@latest"
+            else:
+                cmd = "brew install trivy  # o: ver https://aquasecurity.github.io/trivy/latest/getting-started/installation/"
+            schema_lines.append(
+                f"   [red]✗[/red] {name:<10} (no instalado)\n"
+                f"      en macOS/Linux probá: {cmd}"
+            )
+
+    for line in schema_lines:
+        console.print(line)
+
+    # ------------------------------------------------------------------
+    # 3. Summary: ensure .centynel/bin/ is on PATH for this session and
+    #    show permanent PATH instructions when binaries were downloaded.
+    # ------------------------------------------------------------------
+    bin_dir = get_bin_dir()
+    # Always apply .centynel/bin/ to PATH for the current session so SAST
+    # tools are immediately usable after `centynel setup`, whether they
+    # were just downloaded or were already present from a previous run.
+    ensure_on_path(bin_dir)
+
+    if downloaded:
+        # After ensure_on_path the downloaded tools should be visible.
+        console.print()
+        console.print(
+            f"   [dim]Los binarios quedaron en [bold]{bin_dir.resolve()}[/bold].\n"
+            f"   [dim]Agregá .centynel\\\\bin\\ a tu PATH para usar estas herramientas:[/dim]"
+        )
+        abs_dir = str(bin_dir.resolve())
+        console.print(f"     setx PATH \"%PATH%;{abs_dir}\"")
+
+    # Final aggregated check.
+    final_py = check_python_deps()
+    final_ext = check_external_tools()
+    all_ok = all(final_py.values()) and all(final_ext.values())
+    console.print()
+    if all_ok:
+        console.print("[green]✓[/green] Todas las herramientas están listas.")
+    else:
+        missing = [
+            n for n, ok in {**final_py, **final_ext}.items() if not ok
+        ]
+        console.print(
+            f"[yellow]⚠[/yellow] Faltan: {', '.join(missing)}. "
+            "Revisá los mensajes previos para instalarlas."
+        )
 
 
 @app.command()

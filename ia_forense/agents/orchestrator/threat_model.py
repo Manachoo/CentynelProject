@@ -89,6 +89,7 @@ def run_threat_modeling(
     code_context: str,
     *,
     prompt: Optional[ChatPromptTemplate] = None,
+    usage_handler: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Run the threat modeling agent and return the result as a dict.
 
@@ -100,17 +101,26 @@ def run_threat_modeling(
         heatmap: SAST heat map dictionary from the ingestion pipeline.
         code_context: Source code context string to analyze.
         prompt: Optional custom prompt template.
+        usage_handler: Optional ``UsageMetadataCallbackHandler`` (or any callback
+            handler) attached to the LLM call via ``config={"callbacks": [...]}``
+            to capture token usage across OpenAI-compatible providers. When
+            ``None`` (default) no callbacks are attached and behaviour is
+            unchanged.
 
     Returns:
         Dict with ``threat_model`` key containing the model dump or empty dict.
     """
     try:
         chain = create_threat_modeling_agent(llm, prompt=prompt)
+        invoke_kwargs: Dict[str, Any] = {}
+        if usage_handler is not None:
+            invoke_kwargs["config"] = {"callbacks": [usage_handler]}
         result: ThreatModel = chain.invoke(
             {
                 "heatmap": str(heatmap),
                 "code_context": code_context,
-            }
+            },
+            **invoke_kwargs,
         )
         return {"threat_model": result.model_dump()}
     except Exception:
