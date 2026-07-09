@@ -1,10 +1,12 @@
+> ⚠️ **Estado: Diseño / No activo en código** — Este diseño fue completado pero **no se implementó**. La integración activa en el motor actual es **Graphify code-only** (`ia_forense/graphify/runner.py`), que provee contexto estructural sin requerir GitNexus/MCP. GitNexus puede retomarse en una iteración futura si se valida que mejora la precisión sin la regresión observada en pruebas iniciales.
+
 # GitNexus Integration Design — Pro Tier Architecture
 
 ## Overview
 
 GitNexus replaces passive `code_context` strings with active MCP (Model Context Protocol) tools. Agents navigate the codebase surgically instead of receiving entire files in their prompt. This is the technical differentiator between Free (token budget, repo size cap) and Pro (unlimited navigation, large repos).
 
-**Status**: Design · Target: Pro tier launch
+**Status**: Design completed · Not implemented in current code · Target: future Pro tier launch
 
 ---
 

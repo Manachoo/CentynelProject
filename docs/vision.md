@@ -1,6 +1,8 @@
+> **Estado de este documento**: Visión de producto vigente. Algunas secciones describen la aspiración a largo plazo (SaaS multi-tenant, GitNexus MCP, OAuth con GitHub). La realidad actual del código es una **CLI local funcional** con pipeline de agentes, SAST y salida Markdown/JSON. Ver `README.md` para el estado exacto.
+
 1. Visión General del Proyecto
 
-Nombre en Código: (Por definir)
+Nombre en Código: IA Forense / Centynel
 Concepto: Un SaaS de Application Security Posture Management (ASPM) impulsado por IA.
 Propuesta de Valor: Reducir drásticamente la "fatiga de alertas" generada por herramientas de seguridad tradicionales (falsos positivos). Actúa como un "Analista de Seguridad Junior" automatizado que no solo detecta vulnerabilidades usando análisis estático, sino que usa Inteligencia Artificial (GraphRAG y Multi-Agente) para entender el contexto estructural del código, descartar falsas alarmas y proponer soluciones accionables.
 

@@ -1,3 +1,5 @@
+> ✅ **COMPLETED** — Este proposal fue implementado. `ia_forense/agents/synthesizer/report.py` contiene `deduplicate_semantic()` que agrupa por `(file_path, category)`, envía grupos multi-hallazgo al LLM y conserva `deduplicate()` como fallback determinístico.
+
 **What**: SDD Proposal for Semantic Deduplication in the Synthesizer Agent
 **Why**: Deterministic line-overlap deduplication fails when different specialist agents find the same root cause vulnerability at different code locations. Auditoria4 shows 14 raw findings collapsing to ~8 unique issues — the current algorithm misses most semantic duplicates.
 **Where**: ia_forense/agents/synthesizer/report.py

@@ -1,3 +1,10 @@
+> ⚠️ **SUPERSEDED / OBSOLETO** — Esta exploración asumía que GitNexus reemplazaría a Neo4j como graph database. La realidad actual del proyecto es:
+> - No hay Neo4j en el stack.
+> - GitNexus **no está integrado** en el código.
+> - El contexto estructural se provee mediante **Graphify** en modo code-only (`ia_forense/graphify/runner.py`).
+>
+> Conservamos este archivo por contexto histórico. Para el estado actual ver `README.md` y `docs/architecture/audit-system-design.md`.
+
 ## Exploration: Plataforma Multi-Agente para Auditoría Profunda de Código (GitNexus Architecture Update)
 
 ### Current State

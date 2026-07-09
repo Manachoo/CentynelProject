@@ -1,3 +1,5 @@
+> ✅ **COMPLETED** — Este proposal fue implementado. Existe `ia_forense/Dockerfile` (imagen multi-stage con SAST tools), `--format json`, `DockerAuditRunner` y soporte `--docker` en `centynel audit`. El worker Docker SDK legacy en `backend/workers/tasks.py` también fue creado, aunque el compose actual apunta al stack FastAPI/Celery en `api/`.
+
 # Proposal: Dockerize CLI for IA Forense
 
 ## Intent

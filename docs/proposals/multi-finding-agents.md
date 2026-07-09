@@ -1,3 +1,5 @@
+> ✅ **COMPLETED** — Este proposal fue implementado. Cada especialista (`guardian`, `hunter`, `inquisitor`) y el `sast_summarizer` retornan `List[AuditFinding]`. El estado del orquestador usa el reducer `add` para acumular hallazgos variable-length. Ver `ia_forense/agents/specialists/*.py` y `ia_forense/agents/orchestrator/graph.py`.
+
 **What**: SDD Proposal for Multi-Finding Agent Architecture (List[AuditFinding])
 **Why**: Current architecture artificially caps findings at 3 (1 per agent), causing critical vulnerabilities to be silently dropped. In high-criticality environments (healthcare, public procurement), security audits must be exhaustive, not sampling-based.
 **Where**: ia_forense/agents/specialists/*.py, ia_forense/agents/orchestrator/graph.py, ia_forense/agents/synthesizer/report.py

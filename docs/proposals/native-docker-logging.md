@@ -1,3 +1,5 @@
+> ✅ **COMPLETED** — Este proposal fue implementado. `DockerAuditRunner` captura logs del contenedor en caso de fallo y los persiste en `.centynel/logs/` antes de remover el contenedor. Ver `ia_forense/docker_runner.py`.
+
 # Proposal: Native Docker Logging
 
 ## Intent

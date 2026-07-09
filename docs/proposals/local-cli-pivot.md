@@ -1,3 +1,5 @@
+> ✅ **COMPLETED** — Este proposal fue implementado. La CLI es ahora local-first: `centynel start` audita el directorio actual, GitNexus no está activo, y el logging persistente se guarda en `.centynel/logs/`. Graphify se mantiene como opción (`--graphify`) para contexto estructural sin perder precisión.
+
 # Proposal: Local-First Interactive CLI & Accuracy Restoration
 
 ## 1. Goal and Context

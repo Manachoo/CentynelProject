@@ -1,3 +1,5 @@
+> **Estado del frontend**: scaffolding experimental. Esta carpeta contiene una app Next.js 16 creada con `create-next-app` más un esqueleto de páginas bajo `src/app/scans/`. No es un dashboard funcional todavía; el producto usable hoy es la CLI `centynel`.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

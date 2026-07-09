@@ -1,7 +1,9 @@
+> ✅ **COMPLETED** — Este proposal fue implementado. El CLI existe como `centynel` (entry point en `pyproject.toml`), soporta OpenAI/Google/Anthropic/OpenRouter, salida Markdown/JSON, progreso Rich y configuración vía `.centynel/config.env` + variables `IA_*`. Ver `README.md` y `ia_forense/cli.py` para el estado actual.
+
 # Proposal: CLI MVP for IA Forense V2
 
 **Date:** June 3, 2026  
-**Status:** Proposed  
+**Status:** Completed  
 **Author:** Senior Architect
 
 ## Intent

@@ -1,3 +1,5 @@
+> ✅ **Estado: Implementado** — La imagen multi-stage existe en `ia_forense/Dockerfile`, el comando `--format json` está en `ia_forense/cli.py`, y `DockerAuditRunner` soporta `centynel audit --docker`. El worker Docker SDK legacy en `backend/workers/tasks.py` también fue implementado, aunque el `docker-compose.yml` actual usa el stack FastAPI/Celery en `api/`.
+
 # Dockerize CLI — Architecture Decision Record
 
 ## Summary

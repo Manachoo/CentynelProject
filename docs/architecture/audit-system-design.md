@@ -1,3 +1,10 @@
+> **Estado: Vigente con ajustes** — Este documento describe la arquitectura del motor. Diferencias con el código actual:
+> - Los agentes retornan **múltiples hallazgos** (`List[AuditFinding]`), no uno solo.
+> - Existe un nodo de **threat modeling** previo a los especialistas.
+> - Existe un **SAST Summarizer** que filtra hallazgos estáticos antes de la síntesis.
+> - El contexto estructural se obtiene vía **Graphify** (no GitNexus/MCP), configurable con `--graphify`.
+> - El reporte se genera en Markdown o JSON; PDF/SARIF aún no están implementados.
+
 # Arquitectura del Sistema de Auditoría de Ciberseguridad Integral (Stateless Full-Scan)
 
 ## 1. Filosofía del Sistema (Stateless & Ephemeral)

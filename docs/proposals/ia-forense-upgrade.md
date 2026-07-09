@@ -1,3 +1,5 @@
+> ✅ **COMPLETED (P1) / SUSTITUIDO (P2)** — El nodo de **threat modeling** fue implementado en `ia_forense/agents/orchestrator/threat_model.py` y está activo en el grafo. La idea de "Devil's Advocate" (P2) no se implementó como nodo separado; en su lugar, el bloque anti-alucinación compartido y los prompts de cada especialista cumplen la misma función.
+
 # Proposal: ia-forense-upgrade
 
 ## Intent

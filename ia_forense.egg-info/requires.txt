@@ -5,6 +5,8 @@ langchain-core>=0.3
 typer>=0.9.0
 rich>=13.0
 python-dotenv>=1.0
+graphifyy
+semgrep
 
 [all]
 ia-forense[openai]

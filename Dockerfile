@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # Graphify — AI-powered code graph analysis (pip package)
-RUN pip install --no-cache-dir graphify
+RUN pip install --no-cache-dir graphifyy
 
 # Install ia-forense from the local package (all LLM providers + docker)
 COPY pyproject.toml README.md ./

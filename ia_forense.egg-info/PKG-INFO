@@ -12,6 +12,8 @@ Requires-Dist: langchain-core>=0.3
 Requires-Dist: typer>=0.9.0
 Requires-Dist: rich>=13.0
 Requires-Dist: python-dotenv>=1.0
+Requires-Dist: graphifyy
+Requires-Dist: semgrep
 Provides-Extra: openai
 Requires-Dist: langchain-openai>=0.2; extra == "openai"
 Provides-Extra: google
@@ -89,7 +91,10 @@ idea/
 │   └── architecture/              # audit-system-design, rfc-001-supabase-migration
 │
 ├── temps/                         # Audit samples and diagnostics
-└── GitNexus/                      # MCP tools for Git analysis
+├── graphify-out/                  # Graphify code graph analysis output
+└── .centynel/                     # Local logs and reports
+    ├── logs/                     # Audit run logs
+    └── reports/                  # Generated report artifacts
 ```
 
 ## Current Status

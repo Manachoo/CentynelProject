@@ -60,11 +60,13 @@ El proyecto se inscribe en una convergencia de factores que hacen de su desarrol
 
 La viabilidad técnica del proyecto se sustenta en los siguientes elementos verificables:
 
-- **Motor de auditoría funcional**: El pipeline V2 se encuentra implementado y operativo, con 318 pruebas unitarias y de integración que alcanzan el 100% de cobertura sobre los módulos centrales (`schema.py`, `report.py`). Los tres agentes especializados (Guardián, Cazador, Inquisidor) operan en paralelo bajo orquestación LangGraph con patrón Map-Reduce (Fan-Out/Fan-In).
+- **Motor de auditoría funcional**: El pipeline V2 se encuentra implementado y operativo, con **472 tests** unitarios y de integración. Los tres agentes especializados (Guardián, Cazador, Inquisidor) operan en paralelo bajo orquestación LangGraph con patrón Map-Reduce (Fan-Out/Fan-In), complementados por un nodo de **threat modeling** previo y un **SAST Summarizer** que evalúa hallazgos estáticos con LLM.
 - **Capa SAST integrada**: Semgrep, Gitleaks y Trivy se ejecutan como capa de anclaje a la realidad, con degradación elegante ante fallos individuales de alguna herramienta.
+- **SAST Summarizer**: un agente adicional evalúa cada hallazgo SAST en bruto y lo clasifica como CONFIRMED, FALSE_POSITIVE o INTENTIONAL antes de incluirlo en el reporte.
 - **Esquema anti-alucinaciones validado**: El modelo Pydantic `AuditFinding` impone validadores estrictos que exigen prueba de concepto (`proof_of_concept`) para cada hallazgo y rastreo fuente-a-sumidero (`data_flow_trace`) para vulnerabilidades dinámicas.
 - **Competencia técnica del equipo**: Experiencia demostrada en LangGraph, Docker, FastAPI y arquitecturas basadas en contenedores efímeros.
-- **Diseño de integración GitNexus completado**: La arquitectura de integración con el protocolo MCP a través de GitNexus se encuentra documentada en su diseño (RFC de arquitectura), incluyendo la definición de herramientas MCP (`gitnexus_context`, `gitnexus_impact`, `gitnexus_query`, `gitnexus_read_file`), la estrategia de fallback y el modelo de prompts para cada agente especialista.
+- **Contexto estructural**: Graphify se integra en modo code-only para enriquecer el contexto de los agentes sin enviar código a servicios externos.
+- **Diseño de integración GitNexus completado**: La arquitectura de integración con el protocolo MCP a través de GitNexus se encuentra documentada en su diseño (RFC de arquitectura), pero **no está activa en el código actual**. Graphify cumple el rol de contexto estructural mientras tanto.
 
 ### 2.3 Justificación — Viabilidad Comercial
 
@@ -210,7 +212,7 @@ Ser el estándar de referencia en auditoría de código asistida por inteligenci
 
 1. **Tasa de Falsos Positivos (FPR)**: Se mide mensualmente sobre una muestra de 100 hallazgos seleccionados aleatoriamente y validados de forma manual por un revisor humano. La meta es alcanzar un FPR inferior al 15% al cierre del MVP y un FPR inferior al 10% en la versión V2 de la plataforma.
 
-2. **Cobertura de Testing del Motor Central**: Se mide mediante `pytest-cov` sobre el pipeline de agentes, validadores de esquema y módulos de síntesis. La meta es mantener una cobertura superior al 90% durante todo el ciclo de desarrollo, garantizando la integridad del sistema ante cambios iterativos. Al momento de la formulación, se registran 318 pruebas con 100% de cobertura sobre los módulos centrales.
+2. **Cobertura de Testing del Motor Central**: Se mide mediante `pytest-cov` sobre el pipeline de agentes, validadores de esquema y módulos de síntesis. La meta es mantener una cobertura superior al 90% durante todo el ciclo de desarrollo, garantizando la integridad del sistema ante cambios iterativos. Al momento de la formulación, se registran **472 tests**.
 
 ### 7.2 Indicadores de Resultado
 
@@ -222,12 +224,13 @@ Ser el estándar de referencia en auditoría de código asistida por inteligenci
 
 | N.° | Entregable | Descripción | Estado |
 |-----|-----------|-------------|--------|
-| 1 | **MVP del CLI** | Herramienta de línea de comandos funcional (`ia-forense audit`) con pipeline V2 completo, integración SAST y reportes en formato Markdown | ✅ Completado |
-| 2 | **Pipeline V2 de Agentes** | Orquestación LangGraph Map-Reduce con 3 agentes especializados (Guardián, Cazador, Inquisidor), Sintetizador con deduplicación semántica por rangos solapados y validación anti-alucinaciones mediante esquema Pydantic `AuditFinding` | ✅ Completado |
-| 3 | **API FastAPI + Backend SaaS** | API RESTful con autenticación OAuth (GitHub), gestión de usuarios, encolado de auditorías mediante Celery + Redis y despliegue de contenedores efímeros via Docker SDK | 🔄 En desarrollo |
-| 4 | **Integración GitNexus MCP** | Herramientas MCP para navegación quirúrgica de código por los agentes IA, con medición comparativa de reducción de tokens respecto al modo de volcado completo | 📋 Planificado (diseño completado) |
-| 5 | **Dashboard Web (Next.js)** | Interfaz de usuario para ingreso de URL, visualización de historial de auditorías, lectura de reportes interactivos y gestión de suscripción | 📋 Planificado |
-| 6 | **Sistema de Suscripción y Pricing** | Planes Freemium/Pro/Enterprise con gestión de créditos, integración de pagos (Stripe/MercadoPago) y facturación automática | 📋 Planificado |
+| 1 | **MVP del CLI** | Herramienta de línea de comandos funcional (`centynel audit|start|setup|config`) con pipeline V2 completo, integración SAST y reportes en Markdown/JSON | ✅ Completado |
+| 2 | **Pipeline V2 de Agentes** | Orquestación LangGraph Map-Reduce con threat modeling, 3 agentes especializados, SAST Summarizer, deduplicación semántica y validación anti-alucinaciones Pydantic | ✅ Completado |
+| 3 | **API FastAPI + Backend SaaS** | API RESTful con autenticación OAuth (GitHub), gestión de usuarios, encolado de auditorías mediante Celery + Redis y despliegue de contenedores efímeros via Docker SDK | 🔄 En desarrollo (scaffold funcional en `api/`) |
+| 4 | **Contexto estructural** | Integración code-only con Graphify para enriquecer prompts de agentes sin volcar archivos completos | ✅ Completado |
+| 5 | **Integración GitNexus MCP** | Herramientas MCP para navegación quirúrgica; diseño completado pero **no activa en el código actual** — reemplazada temporalmente por Graphify | 📋 Planificado / Diseño completado |
+| 6 | **Dashboard Web (Next.js)** | Interfaz de usuario para ingreso de URL, visualización de historial de auditorías, lectura de reportes interactivos y gestión de suscripción | 📋 Planificado (scaffold en `frontend/`) |
+| 7 | **Sistema de Suscripción y Pricing** | Planes Freemium/Pro/Enterprise con gestión de créditos, integración de pagos y facturación automática | 📋 Planificado |
 
 ---
 

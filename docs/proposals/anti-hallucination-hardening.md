@@ -1,3 +1,5 @@
+> ✅ **COMPLETED** — Este proposal fue implementado. `AuditFinding` tiene validadores Pydantic que rechazan placeholders, exigen `data_flow_trace` para categorías dinámicas, normalizan categorías y el pipeline ya no cae al directorio raíz cuando SAST no encuentra nada. Los tres agentes comparten el `ANTI_HALLUCINATION_BLOCK` de `ia_forense/agents/prompts/anti_hallucination.py`.
+
 **What**: SDD Proposal for Anti-Hallucination Hardening
 **Why**: Fix Pydantic placeholder hallucination, SAST root-path fallback, and weak anti-hallucination enforcement across all specialist agents.
 **Where**: ia_forense/models/schema.py, ia_forense/agents/specialists/guardian.py, ia_forense/agents/specialists/hunter.py, ia_forense/agents/specialists/inquisitor.py, ia_forense/pipeline/ingest.py

@@ -1,3 +1,5 @@
+> **Estado: Vigente** — Este diagnóstico sigue siendo válido. La salida JSON (`--format json`) y el esquema `AuditFinding` son los primeros pasos hacia un formato machine-readable, pero aún no incluyen campos como `commit_hash`, `before_snippet` o `search_anchor`. Se mantiene como guía para futuras mejoras.
+
 # Diagnóstico: El informe de auditoría NO es suficiente para un agente de remediación autónomo
 
 ## Problema #1 (CRÍTICO): Todas las líneas están desactualizadas

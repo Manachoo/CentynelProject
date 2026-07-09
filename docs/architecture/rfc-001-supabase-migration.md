@@ -1,7 +1,9 @@
+> **Estado: Parcialmente implementado** — El stack FastAPI + Celery + PostgreSQL/Supabase existe en `api/` y `docker-compose.yml`, pero el sistema aún depende principalmente de la CLI local. La migración completa desde Django a Supabase no está terminada; `backend/` permanece como legado.
+
 # RFC-001: Migration to Autohosted Supabase Architecture
 
 **Date:** June 01, 2026  
-**Status:** Proposed  
+**Status:** Partially implemented  
 **Author:** Senior Architect (GDE & MVP)
 
 ## Summary

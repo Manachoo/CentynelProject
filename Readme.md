@@ -1,110 +1,213 @@
-# IA Forense — AI-Powered Code Security Auditing
+# IA Forense — Auditoría de Seguridad de Código con IA
 
-An AI-powered DevSecOps platform that performs comprehensive security audits on GitHub repositories using specialized LLM agents (Guardián, Cazador, Inquisidor), SAST tools, and source-to-sink data flow analysis. Delivers structured JSON reports for autonomous remediation agents and human-readable PDF/Markdown reports.
+IA Forense es una herramienta CLI para auditoría local de seguridad de código fuente. Clona un repositorio, ejecuta herramientas SAST (Semgrep, Gitleaks, Trivy), analiza el código con agentes especializados orquestados por LangGraph y genera un reporte Markdown o JSON estructurado.
 
-## Quick Start (CLI — local audits)
+> **Enfoque actual**: el producto funciona como CLI local. La API web y el dashboard están en construcción experimental.
+
+## Quick Start (CLI local)
 
 ```bash
-pip install -e .
+# 1. Instalar
+pip install -e ".[google]"   # o [openai], [anthropic]
+
+# 2. Configurar proveedor LLM
 export IA_PROVIDER=google
 export IA_API_KEY=your-key-here
-ia-forense audit https://github.com/user/repo --output report.md
+
+# 3. Ejecutar auditoría sobre un repo remoto
+centynel audit https://github.com/user/repo --output report.md
 ```
 
-## Architecture
+También se puede auditar el directorio actual en modo interactivo:
 
-```
-┌──────────────┐     ┌──────────────┐     ┌───────────────┐
-│   Frontend   │────▶│   FastAPI    │────▶│    Celery     │
-│  (Next.js)   │     │  (API gw +   │     │  (clone repo  │
-│              │◀────│  orchestrator│◀────│  + audit)     │
-└──────────────┘     └──────┬───────┘     └───────┬───────┘
-                            │                     │
-                            ▼                     ▼
-                     ┌──────────────────────────────────┐
-                     │           Supabase               │
-                     │  PostgreSQL · Auth · Realtime    │
-                     │  RLS · JSONB · Edge Functions    │
-                     └──────────────────────────────────┘
+```bash
+cd mi-proyecto
+centynel start
 ```
 
-**Core engine** (`ia_forense/`): LangGraph pipeline with 3 specialist agents, SAST integration, semantic deduplication, and multi-format report rendering.
+> El comando instalado es `centynel` (definido en `pyproject.toml`). `python -m ia_forense` funciona igual.
 
-**Platform** (`api/` + `frontend/`): Server-side repo analysis, webhook-driven CI/CD integration, user dashboards with realtime updates, tiered pricing.
+## Arquitectura real
 
-## Project Structure
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  CLI / API                                                                  │
+│  centynel (Typer)  →  AuditConfig (Pydantic Settings)  →  LLM Factory       │
+└──────────────────────────────────┬──────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  Pipeline de ingestión (ia_forense/pipeline/ingest.py)                      │
+│  git clone → Semgrep + Gitleaks + Trivy → heatmap JSON                      │
+└──────────────────────────────────┬──────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  Orquestador LangGraph (ia_forense/agents/orchestrator/graph.py)            │
+│  threat_modeling → guardian → hunter → inquisitor → sast_summarizer → synth │
+│  Graphify opcional como contexto estructural                                │
+└──────────────────────────────────┬──────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  Salida (Markdown / JSON)                                                   │
+│  .centynel/reports/{timestamp}_{repo}.md                                    │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Estructura del proyecto
 
 ```
 idea/
-├── ia_forense/                    # Core audit engine (Python 3.10+)
-│   ├── models/schema.py           # Pydantic models (AuditFinding, FindingsList)
+├── ia_forense/                    # Motor de auditoría (Python 3.10+)
+│   ├── cli.py                     # Comandos centynel audit/start/setup/config
+│   ├── config.py                  # Pydantic Settings (prefijo IA_)
+│   ├── code_context.py            # Extracción de contexto desde repo
+│   ├── output.py                  # Escritura de Markdown/JSON
+│   ├── docker_runner.py           # Modo Docker (--docker)
+│   ├── pipeline/ingest.py         # Clonado + SAST
+│   ├── llm/factory.py             # Factory OpenAI/Google/Anthropic/OpenRouter
+│   ├── models/schema.py           # AuditFinding, FindingsList, SAST verdicts
 │   ├── agents/
-│   │   ├── specialists/           # Guardian, Hunter, Inquisitor
-│   │   ├── orchestrator/          # LangGraph fan-out/fan-in pipeline
-│   │   └── synthesizer/           # Semantic dedup + report generation
-│   ├── renderers/                 # Format renderers (JSON, Markdown, PDF)
-│   ├── pipeline/ingest.py         # SAST integration (Semgrep, Gitleaks, Trivy)
-│   └── cli.py                     # Typer CLI entry point
+│   │   ├── orchestrator/          # graph.py + threat_model.py
+│   │   ├── specialists/           # guardian.py, hunter.py, inquisitor.py
+│   │   ├── synthesizer/report.py  # Deduplicación determinística + semántica
+│   │   ├── sast_summarizer/       # Evaluación por LLM de hallazgos SAST
+│   │   └── prompts/               # Bloques anti-alucinación compartidos
+│   └── graphify/runner.py         # Integración code-only con Graphify
 │
-├── api/                           # FastAPI backend (planned — replaces Django)
-│   └── (Django legacy: backend/)  # Webhook receiver, task orchestrator, quota service
+├── api/                           # FastAPI + Celery (estado: experimental)
+│   ├── main.py                    # Entry point uvicorn api.main:app
+│   ├── routers/scans.py           # POST/GET /api/v1/scans
+│   ├── services/                  # scan_service, quota_service, supabase
+│   ├── tasks/                     # Celery audit_task + celery_app
+│   ├── models/schemas.py          # Pydantic request/response
+│   ├── migrations/001_create_scans.sql
+│   └── Dockerfile                 # Imagen de API + worker
 │
-├── frontend/                      # Next.js web application (planned)
+├── backend/                       # Django/Celery legacy (no activo en compose actual)
+│   ├── api/                       # Modelos Repository, ScanReport
+│   └── workers/tasks.py           # Tarea Docker SDK legacy
 │
-├── tests/                         # Test suite (318+ tests, 100% coverage on core)
-├── docs/                          # Architecture, proposals, vision
-│   ├── vision.md
-│   ├── proposals/                 # semantic-deduplication, agent-consumable-reports
-│   └── architecture/              # audit-system-design, rfc-001-supabase-migration
+├── frontend/                      # Next.js 16 scaffold (estado: scaffolding)
+│   ├── src/app/page.tsx           # Página por defecto de create-next-app
+│   └── src/app/scans/             # Esqueleto de vistas de escaneos
 │
-├── temps/                         # Audit samples and diagnostics
-├── graphify-out/                  # Graphify code graph analysis output
-└── .centynel/                     # Local logs and reports
-    ├── logs/                     # Audit run logs
-    └── reports/                  # Generated report artifacts
+├── tests/                         # 472 tests con pytest
+├── docs/                          # Visión, propuestas, arquitectura
+├── docker-compose.yml             # Postgres + Redis + api + worker + frontend
+├── ia_forense/Dockerfile          # Imagen de auditoría efímera
+└── pyproject.toml                 # Metadatos, dependencias, entry point centynel
 ```
 
-## Current Status
+## Estado actual
 
-### ✅ Completed
-- **V2 Pipeline**: 3 specialist agents with LangGraph orchestration
-- **Semantic Deduplication**: LLM-powered merge of findings sharing root cause across code locations (10 raw → 7 unique on Juice Shop)
-- **SAST Integration**: Semgrep, Gitleaks, Trivy with graceful degradation
-- **Schema**: Pydantic `AuditFinding` with anti-hallucination validators
-- **Test Suite**: 318 tests, 100% coverage on core (report.py, schema.py)
-- **CLI MVP**: Standalone local audits with `ia-forense audit`
+### ✅ Completado
 
-### 🔄 In Progress
-- **Multi-format rendering**: JSON/Markdown/PDF report output with `--format` flag
-- **Platform architecture**: FastAPI + Supabase replacing Django backend
+- **CLI funcional**: comandos `audit`, `start`, `setup`, `config`, `version`.
+- **Pipeline V2 de agentes**: LangGraph con fan-out/fan-in.
+  - `threat_modeling`: análisis de amenazas de alto nivel.
+  - `guardian`: trust boundaries, fugas de datos, validación de entrada.
+  - `hunter`: trazas source-to-sink (inyecciones).
+  - `inquisitor`: lógica de negocio, control de acceso, race conditions.
+- **Múltiples hallazgos por agente**: cada especialista retorna `List[AuditFinding]`.
+- **Integración SAST**: Semgrep, Gitleaks, Trivy con degradación elegante.
+- **SAST Summarizer**: evaluación por LLM de hallazgos SAST en bruto, clasificando en CONFIRMED / FALSE_POSITIVE / INTENTIONAL.
+- **Deduplicación semántica**: fallback determinístico + merge por LLM en `synthesizer/report.py`.
+- **Anti-alucinación**: validadores Pydantic en `AuditFinding`, bloques de prompt compartidos, inventario de archivos válidos.
+- **Múltiples proveedores LLM**: OpenAI, Google Gemini, Anthropic, OpenRouter.
+- **Salida Markdown y JSON**: `--format markdown|json`.
+- **Docker local**: `--docker` para ejecutar la auditoría en contenedor efímero.
+- **Graphify code-only**: `--graphify/--no-graphify` en `centynel start`; indexación local sin enviar código a terceros.
+- **Configuración local**: `.centynel/config.env` + variables de entorno `IA_*`.
+- **Logging persistente**: `.centynel/logs/YYYYMMDD_HHMMSS_{repo}.log`.
 
-### 📋 Planned
-- **SaaS Platform**: Web UI for paste-URL-and-audit flow, user dashboards, realtime updates
-- **Server-side analysis**: Clone + audit on the server, no local CLI required for users
-- **Tiered pricing**: Quota service based on repo size and scan frequency
-- **CVE cross-referencing**: Enrich findings with NIST/OSV database lookups
-- **Enterprise**: On-premise deployment, CI/CD webhook integration, compliance reporting
+### 🔄 En progreso / experimental
 
-## Technology Stack
+- **API web (`api/`)**: FastAPI + Celery + PostgreSQL/Supabase. El scaffold existe, la imagen Docker compila, pero no está validada en producción.
+- **Dashboard (`frontend/`)**: Next.js 16 con create-next-app + esqueleto de páginas de scans. No es funcional todavía.
+- **Integración real con GitNexus/MCP**: diseñada pero no activa; el contexto estructural se provee vía Graphify.
 
-| Layer | Technology |
-|-------|-----------|
-| Language | Python 3.10+ |
-| AI/LLM | LangChain + LangGraph (OpenAI, Gemini, Claude) |
+### 📋 Planificado
+
+- PDF/SARIF output.
+- Webhooks de GitHub y GitLab.
+- Autenticación real (GoTrue/Supabase) y planes de pago.
+- CI/CD nativo (GitHub Actions / GitLab CI).
+- Caché de índices por commit.
+
+## Stack tecnológico
+
+| Capa | Tecnología |
+|------|------------|
+| Lenguaje | Python 3.10+ |
 | CLI | Typer + Rich |
-| Backend | FastAPI + Celery (migrating from Django) |
-| Database & Auth | Supabase (PostgreSQL, Realtime, RLS) |
-| Frontend | Next.js (planned) |
+| Orquestación de agentes | LangGraph + LangChain |
+| Modelos | OpenAI GPT, Google Gemini, Anthropic Claude, OpenRouter |
 | SAST | Semgrep, Gitleaks, Trivy |
-| Testing | pytest (318 tests, strict TDD) |
+| Contexto estructural | Graphify (`graphifyy`) |
+| Configuración | Pydantic Settings |
+| API web | FastAPI + Celery + Redis |
+| Base de datos | PostgreSQL (local) / Supabase (cloud) |
+| Frontend | Next.js 16 + React 19 + Tailwind CSS 4 |
+| Testing | pytest + pytest-cov |
+| Contenedores | Docker |
 
-## Contributing
+## Testing
 
-1. Read the [Vision](docs/vision.md)
-2. Review the [Architecture](docs/architecture/)
-3. Run tests: `pytest tests/ -v`
-4. Check open proposals in `docs/proposals/`
+```bash
+uv run pytest tests/
+```
 
-## License
+- **472 tests** recolectados.
+- Configuración en `pyproject.toml`: `testpaths = ["tests"]`, `pythonpath = ["."]`.
 
-[TBD]
+## Referencia rápida de CLI
+
+```bash
+# Configurar proveedor/modelo/API key de forma interactiva
+centynel config
+
+# Auditar repo remoto
+centynel audit https://github.com/user/repo --output report.md
+
+# Auditar repo remoto en JSON
+centynel audit https://github.com/user/repo --format json --output report.json
+
+# Auditar directorio actual en modo interactivo
+centynel start
+
+# Con Graphify activado
+centynel start --graphify
+
+# En contenedor Docker
+centynel audit https://github.com/user/repo --docker
+
+# Instalar/verificar herramientas SAST
+centynel setup
+```
+
+## Docker (opcional)
+
+```bash
+# Imagen de auditoría efímera
+docker build -t ia-forense:latest -f ia_forense/Dockerfile .
+
+# Compose completo (Postgres + Redis + API + worker + frontend)
+cp .env.example .env   # editar IA_API_KEY
+docker compose build
+docker compose up
+```
+
+> El `docker-compose.yml` levanta el stack experimental de API/web. El motor CLI funciona sin Docker.
+
+## Contribuir
+
+1. Revisar la [visión del proyecto](docs/vision.md).
+2. Leer las propuestas completadas en `docs/proposals/`.
+3. Ejecutar los tests antes de cualquier cambio: `uv run pytest tests/`.
+4. Seguir el flujo de trabajo del proyecto: cambios sustanciales pasan por SDD (`/sdd-new <nombre>`).
+
+## Licencia
+
+MIT
