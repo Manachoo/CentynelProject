@@ -35,6 +35,18 @@ venv.bak/
 # Coverage
 .coverage
 
+# Build artifacts
+ia_forense.egg-info/
+build/
+dist/
+
+# Generated reports
+reports/
+
+# CodeGraph index (local only)
+.codegraph/
+**/.codegraph/
+
 # Guías y proyectos de referencia
 temps/
 /temps

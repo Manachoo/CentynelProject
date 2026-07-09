@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, computed_field, field_validator
 
 
 class ScanStatus(str, Enum):
@@ -13,6 +13,11 @@ class ScanStatus(str, Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+# Providers supported by the audit container (see api/tasks/audit_task.py).
+# Used to validate request/profile provider values.
+VALID_PROVIDERS = ("openrouter", "openai", "anthropic", "google")
 
 
 # ── Request Schemas ──────────────────────────────────────────────
@@ -23,9 +28,40 @@ class ScanSubmitRequest(BaseModel):
         None,
         description="Personal access token for private repos. Never stored.",
     )
-    api_key: str = Field(..., description="API Key for the selected LLM provider.")
-    provider: str = Field(default="openrouter", description="LLM Provider (openrouter, openai, anthropic, google).")
-    model_name: Optional[str] = Field(None, description="Specific model to use (e.g., anthropic/claude-3.5-sonnet).")
+    api_key: Optional[str] = Field(
+        None,
+        description="API Key for the selected LLM provider. Falls back to IA_API_KEY env var when omitted.",
+    )
+    provider: Optional[str] = Field(
+        default="openrouter",
+        description="LLM Provider (openrouter, openai, anthropic, google).",
+    )
+    # Accept both legacy `model_name` and the shorter `model` JSON key.
+    model_name: Optional[str] = Field(
+        None,
+        validation_alias=AliasChoices("model_name", "model"),
+        description="Specific model to use (e.g., anthropic/claude-3.5-sonnet).",
+    )
+    use_graphify: bool = Field(
+        default=False,
+        description="Toggle Graphify code-graph indexing for the audit.",
+    )
+    config_profile_id: Optional[UUID] = Field(
+        None,
+        description="Saved config profile id. Profile values override request values.",
+    )
+
+    @field_validator("provider")
+    @classmethod
+    def _validate_provider(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return "openrouter"
+        v = v.strip().lower()
+        if v not in VALID_PROVIDERS:
+            raise ValueError(
+                f"provider must be one of {list(VALID_PROVIDERS)}, got {v!r}"
+            )
+        return v
 
 
 class WebhookPayload(BaseModel):
@@ -44,10 +80,27 @@ class ScanResponse(BaseModel):
     summary: Optional[dict] = None  # severity counts, blast radius breakdown
     created_at: datetime
     completed_at: Optional[datetime] = None
+    use_graphify: bool = False
+    findings: Optional[dict] = None  # full FindingsList as JSON
+
+    @computed_field
+    @property
+    def sast_summary(self) -> Optional[dict]:
+        """Alias view over the existing `summary` JSONB column."""
+        return self.summary
+
+    @computed_field
+    @property
+    def findings_count(self) -> int:
+        if self.findings and isinstance(self.findings, dict):
+            found = self.findings.get("findings")
+            if isinstance(found, list):
+                return len(found)
+        return 0
 
 
 class ScanDetailResponse(ScanResponse):
-    findings: Optional[dict] = None  # full FindingsList as JSON
+    pass  # inherits findings (now on the base model)
 
 
 class ScanSubmitResponse(BaseModel):
