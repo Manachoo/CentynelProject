@@ -26,6 +26,14 @@ openai = ["langchain-openai>=0.2"]
 google = ["langchain-google-genai>=2.0"]
 anthropic = ["langchain-anthropic>=0.3"]
 docker = ["docker>=7.0"]
+api = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "celery[redis]>=5.4",
+    "pydantic-settings>=2.7",
+    "httpx>=0.28",
+    "psycopg2-binary>=2.9",
+]
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
