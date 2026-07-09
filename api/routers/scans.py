@@ -11,7 +11,7 @@ from uuid import UUID
 
 import psycopg2
 import psycopg2.extras
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from api.config import settings
 from api.dependencies import get_current_user
@@ -22,6 +22,8 @@ from api.models.schemas import (
     ScanSubmitResponse,
 )
 from api.services import quota_service, scan_service
+from api.services.fingerprints import compute_scan_diff
+from api.services.markdown_report import render_findings_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +35,23 @@ router = APIRouter(prefix="/scans", tags=["scans"])
 def _get_conn():
     """Get a database connection for the current request."""
     return psycopg2.connect(settings.database_url)
+
+
+def _fingerprints_list(raw):
+    """Normalize the stored finding_fingerprints column to a list.
+
+    With psycopg2's default JSONB handling the value comes back as a raw JSON
+    string; with a registered JSONB loader it is a parsed list. Either way the
+    diff util wants a list.
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+    return raw or []
 
 
 @router.post("/", response_model=ScanSubmitResponse, status_code=202)
@@ -61,6 +80,8 @@ async def submit_scan(
         api_key=body.api_key,
         provider=body.provider,
         model_name=body.model_name,
+        use_graphify=body.use_graphify,
+        config_profile_id=body.config_profile_id,
     )
 
     return ScanSubmitResponse(message="Scan queued", scan_id=scan_id)
@@ -119,7 +140,7 @@ async def download_report(
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
-                "SELECT findings, status FROM scans WHERE id = %s AND user_id = %s",
+                "SELECT findings, summary, status FROM scans WHERE id = %s AND user_id = %s",
                 (scan_id, user["id"]),
             )
             row = cur.fetchone()
@@ -132,7 +153,49 @@ async def download_report(
         raise HTTPException(status_code=400, detail="Scan not yet completed")
 
     findings = row["findings"]
+    summary = row.get("summary")
     if format == "json":
         return findings
 
+    if format == "markdown":
+        markdown = render_findings_markdown(findings, summary)
+        return Response(content=markdown, media_type="text/markdown")
+
     raise HTTPException(status_code=400, detail=f"Unsupported format: {format}")
+
+
+@router.get("/{scan_id}/diff")
+async def diff_scan(
+    scan_id: UUID,
+    compare: UUID,
+    user: dict = Depends(get_current_user),
+):
+    """Diff two scans by their finding fingerprints.
+
+    ``scan_id`` is the newer scan, ``compare`` the older baseline. Returns the
+    ``new`` (introduced), ``resolved`` (gone), and ``persisted`` (unchanged)
+    finding buckets. The comparison is driven by fingerprints so line-number
+    churn or severity tweaks do NOT create false deltas.
+    """
+    conn = _get_conn()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """SELECT id, finding_fingerprints FROM scans
+                   WHERE id IN (%s, %s) AND user_id = %s""",
+                (scan_id, compare, user["id"]),
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    by_id = {str(r["id"]): r for r in rows}
+    newer = by_id.get(str(scan_id))
+    older = by_id.get(str(compare))
+    if not newer or not older:
+        raise HTTPException(status_code=404, detail="Scan not found")
+
+    return compute_scan_diff(
+        _fingerprints_list(newer["finding_fingerprints"]),
+        _fingerprints_list(older["finding_fingerprints"]),
+    )
