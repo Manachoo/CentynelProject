@@ -23,7 +23,15 @@ def check_repo_size(repo_size_mb: float, tier: str = "free") -> None:
 
 
 async def check_monthly_quota(user_id: str, conn) -> None:
-    """Raise QuotaExceeded if the user has reached their monthly scan limit."""
+    """Raise QuotaExceeded if the user has reached their monthly scan limit.
+
+    A no-op when ``settings.quota_enabled`` is False (MVP convenience so local
+    dev / demo mode can submit unlimited scans).
+    """
+    if not settings.quota_enabled:
+        logger.info("Quota enforcement disabled (QUOTA_ENABLED=false) — skipping check")
+        return
+
     start = _start_of_month()
 
     with conn.cursor() as cur:

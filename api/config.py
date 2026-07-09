@@ -4,7 +4,9 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    model_config = {"env_prefix": "IA_", "env_file": ".env"}
+    # Ignore unknown IA_* env vars so the web API Settings can coexist with the
+    # ia-forense CLI's .env (e.g. IA_MODEL) without crashing on startup.
+    model_config = {"env_prefix": "IA_", "env_file": ".env", "extra": "ignore"}
 
     # ── Database ──────────────────────────────────────────────────
     # Local Docker: postgresql://postgres:postgres@db:5432/ia_forense
@@ -31,6 +33,8 @@ class Settings(BaseSettings):
     # ── Quota ─────────────────────────────────────────────────────
     free_tier_max_scans_per_month: int = 3
     free_tier_max_repo_size_mb: int = 100
+    # Set QUOTA_ENABLED=false (IA_QUOTA_ENABLED) to skip monthly quota checks (MVP).
+    quota_enabled: bool = True
 
 
 settings = Settings()
