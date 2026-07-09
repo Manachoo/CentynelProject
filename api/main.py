@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.migrations.run import run_migrations
-from api.routers import scans, webhooks
+from api.routers import configs, scans, webhooks
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +41,7 @@ app.add_middleware(
 
 # Routers
 app.include_router(scans.router, prefix="/api/v1")
+app.include_router(configs.router, prefix="/api/v1")
 app.include_router(webhooks.router, prefix="/api/v1")
 
 

@@ -111,3 +111,80 @@ class ScanSubmitResponse(BaseModel):
 class WebhookResponse(BaseModel):
     message: str
     scan_id: UUID
+
+
+# ── Config Profile Schemas ───────────────────────────────────────
+
+class ConfigProfileBase(BaseModel):
+    """Shared fields for a scan config profile."""
+
+    name: str = Field(..., description="Human label for the profile.")
+    repo_url: str = Field(..., examples=["https://github.com/owner/repo"])
+    provider: Optional[str] = Field(
+        default="openrouter",
+        description="LLM provider (openrouter, openai, anthropic, google).",
+    )
+    model: Optional[str] = Field(
+        None,
+        description="Specific model identifier (e.g. claude-3.5-sonnet).",
+    )
+    use_graphify: bool = Field(
+        default=False,
+        description="Enable Graphify code-graph indexing for audits.",
+    )
+    api_key: Optional[str] = Field(
+        None,
+        description="Provider API key. Stored as plaintext in the MVP.",
+    )
+
+    @field_validator("provider")
+    @classmethod
+    def _validate_provider(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return "openrouter"
+        v = v.strip().lower()
+        if v not in VALID_PROVIDERS:
+            raise ValueError(
+                f"provider must be one of {list(VALID_PROVIDERS)}, got {v!r}"
+            )
+        return v
+
+
+class ConfigProfileCreate(ConfigProfileBase):
+    pass
+
+
+class ConfigProfileUpdate(BaseModel):
+    """All fields optional so PUT can partially update a profile."""
+
+    name: Optional[str] = None
+    repo_url: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    use_graphify: Optional[bool] = None
+    api_key: Optional[str] = None
+
+    @field_validator("provider")
+    @classmethod
+    def _validate_provider(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip().lower()
+        if v not in VALID_PROVIDERS:
+            raise ValueError(
+                f"provider must be one of {list(VALID_PROVIDERS)}, got {v!r}"
+            )
+        return v
+
+
+class ConfigProfileResponse(BaseModel):
+    id: UUID
+    user_id: str
+    name: str
+    repo_url: str
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    use_graphify: bool = False
+    api_key: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
