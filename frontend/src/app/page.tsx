@@ -1,12 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import {
+  submitScan,
+  matchConfigProfile,
+  type ConfigProfileResponse,
+} from "@/lib/api";
 
 export default function Home() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [repoUrl, setRepoUrl] = useState("");
+  const [useGraphify, setUseGraphify] = useState(false);
+  const [matchedProfile, setMatchedProfile] = useState<ConfigProfileResponse | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+
+  // Debounced profile auto-match: when the URL looks like a complete GitHub
+  // repo, ask the backend for a saved config profile so the user knows the
+  // scan will use their pre-set provider/model/graphify settings.
+  const checkProfile = useCallback(async (url: string) => {
+    if (!url.startsWith("https://github.com/") || url.trim().length < 25) {
+      setMatchedProfile(null);
+      return;
+    }
+    setProfileLoading(true);
+    try {
+      const profile = await matchConfigProfile(url);
+      setMatchedProfile(profile);
+    } catch {
+      setMatchedProfile(null);
+    } finally {
+      setProfileLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => checkProfile(repoUrl), 400);
+    return () => clearTimeout(timer);
+  }, [repoUrl, checkProfile]);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -15,28 +48,19 @@ export default function Home() {
 
     const formData = new FormData(e.currentTarget);
     const payload = {
-      repo_url: formData.get("repo_url"),
-      api_key: formData.get("api_key"),
-      provider: formData.get("provider"),
-      model_name: formData.get("model_name") || null,
-      github_token: formData.get("github_token") || null,
+      repo_url: formData.get("repo_url") as string,
+      provider: formData.get("provider") as string,
+      model_name: (formData.get("model_name") as string) || null,
+      api_key: (formData.get("api_key") as string) || null,
+      github_token: (formData.get("github_token") as string) || null,
+      use_graphify: useGraphify,
     };
 
     try {
-      const res = await fetch("http://localhost:8000/scans/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.detail || "Failed to start scan");
-      }
-
-      router.push("/scans");
-    } catch (err: any) {
-      setError(err.message);
+      const result = await submitScan(payload);
+      router.push(`/scans/${result.scan_id}`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to start scan");
     } finally {
       setLoading(false);
     }
@@ -63,10 +87,31 @@ export default function Home() {
               required
               name="repo_url"
               type="url"
+              value={repoUrl}
+              onChange={(e) => setRepoUrl(e.target.value)}
               placeholder="https://github.com/user/repo"
               className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
+
+          {/* Auto-matched config profile banner */}
+          {profileLoading && (
+            <p className="text-xs text-gray-500 animate-pulse">Checking saved profiles…</p>
+          )}
+          {matchedProfile && !profileLoading && (
+            <div className="p-4 bg-primary/10 border border-primary/20 rounded-lg flex justify-between items-center">
+              <div>
+                <p className="text-sm text-primary font-semibold">
+                  Profile matched: {matchedProfile.name}
+                </p>
+                <p className="text-xs text-gray-400 mt-1">
+                  Provider: {matchedProfile.provider} · Model: {matchedProfile.model || "default"} ·
+                  Graphify: {matchedProfile.use_graphify ? "on" : "off"}
+                </p>
+              </div>
+              <span className="text-xs text-gray-500">Values below are defaults; profile overrides on submit.</span>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
@@ -87,23 +132,34 @@ export default function Home() {
               <input
                 name="model_name"
                 type="text"
-                placeholder="anthropic/claude-3.5-sonnet"
+                placeholder="e.g. anthropic/claude-3.5-sonnet"
                 className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">LLM API Key</label>
+            <label className="text-sm font-medium">LLM API Key (Optional)</label>
             <input
-              required
               name="api_key"
               type="password"
-              placeholder="sk-or-v1-..."
+              placeholder="Uses server default if empty"
               className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary font-mono text-sm"
             />
-            <p className="text-xs text-gray-500">Key is passed directly to the ephemeral container and never stored.</p>
+            <p className="text-xs text-gray-500">Passed directly to the ephemeral container; never stored. Falls back to server env when blank.</p>
           </div>
+
+          <label className="flex items-center gap-3 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={useGraphify}
+              onChange={(e) => setUseGraphify(e.target.checked)}
+              className="w-4 h-4 rounded border-border"
+            />
+            <span className="text-sm font-medium">
+              Enable Graphify code-graph indexing
+            </span>
+          </label>
 
           <div className="pt-4">
             <button
