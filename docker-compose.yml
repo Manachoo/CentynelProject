@@ -82,17 +82,17 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/ia_forense
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      IA_DATABASE_URL: postgresql://postgres:postgres@db:5432/ia_forense
+      IA_CELERY_BROKER_URL: redis://redis:6379/0
+      IA_CELERY_RESULT_BACKEND: redis://redis:6379/0
       IA_API_KEY: ${IA_API_KEY:-}
       IA_PROVIDER: ${IA_PROVIDER:-google}
-      # Quota enforcement — disabled for local MVP dev (IA_ prefix per config.py).
+      # Quota enforcement — disabled for local MVP dev.
       IA_QUOTA_ENABLED: "false"
       # Supabase (not used in local dev — set for cloud deploy)
-      SUPABASE_URL: ${SUPABASE_URL:-}
-      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
-      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+      IA_SUPABASE_URL: ${SUPABASE_URL:-}
+      IA_SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      IA_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
     depends_on:
       db:
         condition: service_healthy
@@ -113,12 +113,12 @@ services:
       context: .
       dockerfile: api/Dockerfile
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/ia_forense
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      IA_DATABASE_URL: postgresql://postgres:postgres@db:5432/ia_forense
+      IA_CELERY_BROKER_URL: redis://redis:6379/0
+      IA_CELERY_RESULT_BACKEND: redis://redis:6379/0
       IA_API_KEY: ${IA_API_KEY:-}
       IA_PROVIDER: ${IA_PROVIDER:-google}
-      # Quota enforcement — disabled for local MVP dev (IA_ prefix per config.py).
+      # Quota enforcement — disabled for local MVP dev.
       IA_QUOTA_ENABLED: "false"
       DOCKER_HOST: unix:///var/run/docker.sock
     volumes:
