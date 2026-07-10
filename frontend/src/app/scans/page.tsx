@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { listScans, type ScanResponse } from "@/lib/api";
@@ -66,16 +66,27 @@ export default function ScansList() {
     }
   }, []);
 
+  // Keep a ref of the latest scans so the interval can check the active
+  // condition without depending on `scans` in the effect deps (which would
+  // re-run the effect on every poll and trigger cascading renders).
+  const scansRef = useRef(scans);
+  useEffect(() => { scansRef.current = scans; }, [scans]);
+
   useEffect(() => {
+    // Initial client-side data fetch — valid useEffect use for polling pages
+    // that have no event handler to drive the first load.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchScans();
 
     // Conditional polling: only refetch while there are pending or running scans.
-    const hasActive = scans.some((s) => s.status === "pending" || s.status === "running");
-    if (!hasActive) return;
-
-    const interval = setInterval(fetchScans, POLL_INTERVAL_MS);
+    const interval = setInterval(() => {
+      const hasActive = scansRef.current.some(
+        (s) => s.status === "pending" || s.status === "running",
+      );
+      if (hasActive) fetchScans();
+    }, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [fetchScans, scans]);
+  }, [fetchScans]);
 
   const hasActiveScans = scans.some((s) => s.status === "pending" || s.status === "running");
 

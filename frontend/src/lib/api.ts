@@ -93,7 +93,7 @@ export interface ScanResponse {
   findings_count?: number;
 }
 
-export interface ScanDetailResponse extends ScanResponse {}
+export type ScanDetailResponse = ScanResponse;
 
 export interface ScanSubmitRequest {
   repo_url: string;
