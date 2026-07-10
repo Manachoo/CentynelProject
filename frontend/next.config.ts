@@ -9,13 +9,14 @@ const nextConfig: NextConfig = {
   // redirect leaks the Docker-internal hostname to the browser.
   async rewrites() {
     return [
-      // Collection endpoints — preserve trailing slash
+      // Collection endpoints — browser sends trailing slash but Next.js
+      // normalizes it away (trailingSlash: false). Match without, forward with.
       {
-        source: "/api/v1/configs/",
+        source: "/api/v1/configs",
         destination: "http://api:8000/api/v1/configs/",
       },
       {
-        source: "/api/v1/scans/",
+        source: "/api/v1/scans",
         destination: "http://api:8000/api/v1/scans/",
       },
       // Catch-all for all other API routes (individual resources, health, etc.)
