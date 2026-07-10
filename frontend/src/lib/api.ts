@@ -123,10 +123,30 @@ export interface ConfigProfileResponse {
   updated_at: string;
 }
 
+/** Payload for creating a config profile (mirrors ConfigProfileCreate). */
+export interface ConfigProfileCreate {
+  name: string;
+  repo_url: string;
+  provider?: string;
+  model?: string | null;
+  use_graphify?: boolean;
+  api_key?: string | null;
+}
+
+/** Partial payload for updating a config profile (mirrors ConfigProfileUpdate). */
+export interface ConfigProfileUpdate {
+  name?: string;
+  repo_url?: string;
+  provider?: string;
+  model?: string | null;
+  use_graphify?: boolean;
+  api_key?: string | null;
+}
+
 export interface ScanDiff {
-  new: unknown[];
-  resolved: unknown[];
-  persisted: unknown[];
+  new: AuditFinding[];
+  resolved: AuditFinding[];
+  persisted: AuditFinding[];
 }
 
 // ── Internal fetch helper ───────────────────────────────────────────────
@@ -205,6 +225,35 @@ export function downloadScanUrl(
 
 export async function listConfigProfiles(): Promise<ConfigProfileResponse[]> {
   return apiFetch<ConfigProfileResponse[]>("/configs/");
+}
+
+export async function getConfigProfile(
+  id: string,
+): Promise<ConfigProfileResponse> {
+  return apiFetch<ConfigProfileResponse>(`/configs/${id}`);
+}
+
+export async function createConfigProfile(
+  payload: ConfigProfileCreate,
+): Promise<ConfigProfileResponse> {
+  return apiFetch<ConfigProfileResponse>("/configs/", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateConfigProfile(
+  id: string,
+  payload: ConfigProfileUpdate,
+): Promise<ConfigProfileResponse> {
+  return apiFetch<ConfigProfileResponse>(`/configs/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteConfigProfile(id: string): Promise<void> {
+  await apiFetch<void>(`/configs/${id}`, { method: "DELETE" });
 }
 
 export async function matchConfigProfile(

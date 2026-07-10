@@ -6,6 +6,10 @@ import {
   getScanDiff,
   downloadScanUrl,
   listConfigProfiles,
+  getConfigProfile,
+  createConfigProfile,
+  updateConfigProfile,
+  deleteConfigProfile,
   matchConfigProfile,
 } from "../api";
 
@@ -132,6 +136,40 @@ describe("config profiles", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       `${DEFAULT_API}/api/v1/configs/match?repo_url=https%3A%2F%2Fgithub.com%2Fuser%2Frepo`,
     );
+  });
+
+  it("getConfigProfile GETs /api/v1/configs/{id}", async () => {
+    fetchMock.mockResolvedValue(mockResponse({ id: "c1" }));
+    await getConfigProfile("c1");
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${DEFAULT_API}/api/v1/configs/c1`);
+    expect(opts.method).toBeUndefined();
+  });
+
+  it("createConfigProfile POSTs the payload to /configs/", async () => {
+    fetchMock.mockResolvedValue(mockResponse({ id: "c1", name: "p" }));
+    await createConfigProfile({ name: "p", repo_url: "https://github.com/u/r" });
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${DEFAULT_API}/api/v1/configs/`);
+    expect(opts.method).toBe("POST");
+    expect(JSON.parse(opts.body)).toEqual({ name: "p", repo_url: "https://github.com/u/r" });
+  });
+
+  it("updateConfigProfile PUTs the partial payload to /configs/{id}", async () => {
+    fetchMock.mockResolvedValue(mockResponse({ id: "c1", use_graphify: true }));
+    await updateConfigProfile("c1", { use_graphify: true });
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${DEFAULT_API}/api/v1/configs/c1`);
+    expect(opts.method).toBe("PUT");
+    expect(JSON.parse(opts.body)).toEqual({ use_graphify: true });
+  });
+
+  it("deleteConfigProfile DELETEs /configs/{id} and resolves on 204", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 204, json: () => Promise.resolve({}) });
+    await deleteConfigProfile("c1");
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${DEFAULT_API}/api/v1/configs/c1`);
+    expect(opts.method).toBe("DELETE");
   });
 });
 

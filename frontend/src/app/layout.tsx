@@ -26,6 +26,7 @@ export default function RootLayout({
             <nav className="flex items-center gap-6 text-sm font-medium">
               <Link href="/" className="hover:text-primary transition-colors">New Scan</Link>
               <Link href="/scans" className="hover:text-primary transition-colors">History</Link>
+              <Link href="/configs" className="hover:text-primary transition-colors">Configs</Link>
             </nav>
           </div>
         </header>

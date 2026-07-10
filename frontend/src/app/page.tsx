@@ -1,18 +1,19 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useCallback, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   submitScan,
   matchConfigProfile,
   type ConfigProfileResponse,
 } from "@/lib/api";
 
-export default function Home() {
+function ScanForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [repoUrl, setRepoUrl] = useState("");
+  const [repoUrl, setRepoUrl] = useState(searchParams.get("repo_url") || "");
   const [useGraphify, setUseGraphify] = useState(false);
   const [matchedProfile, setMatchedProfile] = useState<ConfigProfileResponse | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -173,5 +174,15 @@ export default function Home() {
         </form>
       </div>
     </div>
+  );
+}
+
+export default function Home() {
+  return (
+    <Suspense
+      fallback={<div className="text-center py-12 text-gray-500">Loading…</div>}
+    >
+      <ScanForm />
+    </Suspense>
   );
 }
