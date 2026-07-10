@@ -20,7 +20,7 @@ COPY api/ ./api/
 # Copy ia_forense (needed by worker to build audit context, even though
 # actual audit runs in ephemeral container)
 COPY ia_forense/ ./ia_forense/
-COPY pyproject.toml README.md ./
+COPY pyproject.toml Readme.md ./
 
 RUN pip install --no-cache-dir -e .
 

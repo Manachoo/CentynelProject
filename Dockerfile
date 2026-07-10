@@ -19,7 +19,7 @@ WORKDIR /app
 RUN pip install --no-cache-dir graphifyy
 
 # Install ia-forense from the local package (all LLM providers + docker)
-COPY pyproject.toml README.md ./
+COPY pyproject.toml Readme.md ./
 COPY ia_forense/ ./ia_forense/
 
 RUN pip install --no-cache-dir -e ".[all]"

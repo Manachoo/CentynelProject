@@ -48,8 +48,8 @@ temps/
 docs/
 infra/
 vulnerable-app/
-*.md           # Except README.md (needed by pyproject.toml)
-!README.md
+*.md           # Except Readme.md (needed by pyproject.toml)
+!Readme.md
 
 # ── Tests (exclude from production images) ───────────────────────
 tests/
