@@ -141,10 +141,8 @@ services:
       dockerfile: Dockerfile
     ports:
       - "3000:3000"
-    environment:
-      # API proxied through Next.js rewrites (next.config.ts).
-      # Only set NEXT_PUBLIC_API_URL when running frontend standalone.
-      # NEXT_PUBLIC_API_URL: http://localhost:8000
+    # API proxied through Next.js rewrites (next.config.ts).
+    # No env vars needed.
     volumes:
       # Mount the frontend directory to enable Hot Module Replacement (HMR)
       - ./frontend:/app
