@@ -19,6 +19,7 @@ import psycopg2.extras
 from fastapi import HTTPException
 
 from api.config import settings
+from api.services.url_validator import validate_github_url
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,9 @@ async def create_scan(
     stored in DB. When a config profile is resolved, its values override the
     request values (provider, model, api_key, use_graphify).
     """
+    # Validate URL BEFORE touching DB or queueing a task.
+    validate_github_url(repo_url)
+
     scan_id = uuid4()
 
     conn = psycopg2.connect(settings.database_url)
