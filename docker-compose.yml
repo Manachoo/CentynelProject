@@ -6,6 +6,23 @@
 #   2. docker compose build
 #   3. docker compose up
 #
+# Full startup sequence (verified by scripts/check-compose.sh):
+#   audit-image  → builds the ia-forense image (one-shot, must succeed)
+#   db           → PostgreSQL 15 (waits for pg_isready)
+#   redis        → Redis 7 (waits for redis-cli ping)
+#   api          → FastAPI on :8000 (waits for db+redis healthy; runs
+#                  DB migrations on startup via lifespan; health: /api/v1/health)
+#   worker       → Celery worker (waits for audit-image built + db+redis healthy;
+#                  mounts /var/run/docker.sock to spawn ephemeral audit containers)
+#   frontend     → Next.js dev server on :3000 (waits for api healthy;
+#                  browser talks to the API at NEXT_PUBLIC_API_URL=:8000)
+#
+# Health endpoints:
+#   api       → http://localhost:8000/api/v1/health   {"status":"ok"}
+#   frontend  → http://localhost:3000                 (HTTP 200)
+#   db        → pg_isready (container-internal)
+#   redis     → redis-cli ping (container-internal)
+#
 # Reset everything (wipe DB + volumes):
 #   docker compose down -v
 #
@@ -15,6 +32,7 @@
 #   redis       — Celery message broker
 #   api         — FastAPI (port 8000)
 #   worker      — Celery worker (spawns ephemeral audit containers)
+#   frontend    — Next.js dev server (port 3000)
 
 services:
   # ── ia-forense audit image (build only — used by ephemeral containers)
@@ -42,6 +60,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
 
   # ── Redis (Celery broker) ──────────────────────────────────────
   redis:
@@ -53,6 +72,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
 
   # ── FastAPI ────────────────────────────────────────────────────
   api:
@@ -67,6 +87,8 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/0
       IA_API_KEY: ${IA_API_KEY:-}
       IA_PROVIDER: ${IA_PROVIDER:-google}
+      # Quota enforcement — disabled for local MVP dev (IA_ prefix per config.py).
+      IA_QUOTA_ENABLED: "false"
       # Supabase (not used in local dev — set for cloud deploy)
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
@@ -76,6 +98,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/v1/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
     command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
 
   # ── Celery Worker (spawns ephemeral audit containers) ──────────
@@ -89,6 +118,8 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/0
       IA_API_KEY: ${IA_API_KEY:-}
       IA_PROVIDER: ${IA_PROVIDER:-google}
+      # Quota enforcement — disabled for local MVP dev (IA_ prefix per config.py).
+      IA_QUOTA_ENABLED: "false"
       DOCKER_HOST: unix:///var/run/docker.sock
     volumes:
       # Docker socket — worker spawns containers on the HOST Docker daemon
@@ -100,6 +131,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    restart: unless-stopped
     command: celery -A api.tasks.celery_app worker --loglevel=info --concurrency=1
 
   # ── Next.js Frontend (SaaS MVP) ────────────────────────────────
@@ -109,12 +141,24 @@ services:
       dockerfile: Dockerfile
     ports:
       - "3000:3000"
+    environment:
+      # Browser-facing API URL — the user's browser fetches the API directly,
+      # so this is the host-visible address, not the docker-internal one.
+      NEXT_PUBLIC_API_URL: http://localhost:8000
     volumes:
       # Mount the frontend directory to enable Hot Module Replacement (HMR)
       - ./frontend:/app
       - /app/node_modules
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
 
 volumes:
   # Named volume for Postgres data.
