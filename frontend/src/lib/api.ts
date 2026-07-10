@@ -155,13 +155,23 @@ async function apiFetch<T>(
   path: string,
   options?: RequestInit,
 ): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(options?.headers || {}),
-    },
-  });
+  const url = `${API_BASE_URL}${API_PREFIX}${path}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(options?.headers || {}),
+      },
+    });
+  } catch (err) {
+    throw new ApiError(
+      `No se pudo conectar a la API (${url}). Verificá que el backend esté corriendo.`,
+      0,
+    );
+  }
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
