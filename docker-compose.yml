@@ -142,9 +142,9 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Browser-facing API URL — the user's browser fetches the API directly,
-      # so this is the host-visible address, not the docker-internal one.
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+      # API proxied through Next.js rewrites (next.config.ts).
+      # Only set NEXT_PUBLIC_API_URL when running frontend standalone.
+      # NEXT_PUBLIC_API_URL: http://localhost:8000
     volumes:
       # Mount the frontend directory to enable Hot Module Replacement (HMR)
       - ./frontend:/app
