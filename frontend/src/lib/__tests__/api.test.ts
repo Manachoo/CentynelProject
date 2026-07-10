@@ -32,7 +32,7 @@ function mockResponse(body: unknown, ok = true, status = 200): Response {
   } as unknown as Response;
 }
 
-const DEFAULT_API = "http://localhost:8000";
+const DEFAULT_API = "";
 
 // ── submitScan ──────────────────────────────────────────────────────────
 

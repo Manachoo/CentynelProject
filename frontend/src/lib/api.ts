@@ -12,9 +12,13 @@
  */
 
 // ── Base URL ────────────────────────────────────────────────────────────
-
+//
+// In Docker Compose, Next.js proxies /api/* → api:8000 (see next.config.ts).
+// Using an empty base URL means all API calls are relative and go through the
+// Next.js server, which resolves the Docker-internal hostname.
+// Set NEXT_PUBLIC_API_URL only when running frontend standalone outside Docker.
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  process.env.NEXT_PUBLIC_API_URL || "";
 const API_PREFIX = "/api/v1";
 
 // ── Shared error type ───────────────────────────────────────────────────
