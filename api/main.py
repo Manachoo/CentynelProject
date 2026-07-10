@@ -25,6 +25,7 @@ app = FastAPI(
     description="AI-powered code security auditing platform. Submit repos, get structured reports.",
     version="0.1.0",
     lifespan=lifespan,
+    redirect_slashes=False,
 )
 
 # CORS — allow frontend (Next.js on Vercel) + local dev

@@ -1,14 +1,24 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Preserve trailing slashes so FastAPI canonical URLs don't leak Docker
-  // internal hostnames to the browser via 307 redirects.
-  trailingSlash: true,
-
   // Proxy API requests through Next.js to reach the backend via Docker's
   // internal network (solves Windows Docker Desktop localhost port-mapping issues).
+  //
+  // Collection endpoints need explicit trailing-slash rules because Next.js
+  // rewrites strip trailing slashes from :path* captures, and FastAPI's 307
+  // redirect leaks the Docker-internal hostname to the browser.
   async rewrites() {
     return [
+      // Collection endpoints — preserve trailing slash
+      {
+        source: "/api/v1/configs/",
+        destination: "http://api:8000/api/v1/configs/",
+      },
+      {
+        source: "/api/v1/scans/",
+        destination: "http://api:8000/api/v1/scans/",
+      },
+      // Catch-all for all other API routes (individual resources, health, etc.)
       {
         source: "/api/:path*",
         destination: "http://api:8000/api/:path*",
