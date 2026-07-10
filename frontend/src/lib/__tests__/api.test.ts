@@ -1,0 +1,164 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  submitScan,
+  getScan,
+  listScans,
+  getScanDiff,
+  downloadScanUrl,
+  listConfigProfiles,
+  matchConfigProfile,
+} from "../api";
+
+// ── Mock global fetch ───────────────────────────────────────────────────
+
+const fetchMock = vi.fn();
+vi.stubGlobal("fetch", fetchMock);
+
+beforeEach(() => {
+  fetchMock.mockReset();
+});
+
+// ── Helpers ─────────────────────────────────────────────────────────────
+
+function mockResponse(body: unknown, ok = true, status = 200): Response {
+  return {
+    ok,
+    status,
+    json: () => Promise.resolve(body),
+  } as unknown as Response;
+}
+
+const DEFAULT_API = "http://localhost:8000";
+
+// ── submitScan ──────────────────────────────────────────────────────────
+
+describe("submitScan", () => {
+  it("POSTs to /api/v1/scans/ with the payload and returns scan_id", async () => {
+    fetchMock.mockResolvedValue(
+      mockResponse({ message: "Scan queued", scan_id: "abc-123" }),
+    );
+
+    const result = await submitScan({
+      repo_url: "https://github.com/user/repo",
+      provider: "openrouter",
+      use_graphify: true,
+    });
+
+    expect(result.scan_id).toBe("abc-123");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${DEFAULT_API}/api/v1/scans/`);
+    expect(opts.method).toBe("POST");
+    expect(JSON.parse(opts.body)).toEqual({
+      repo_url: "https://github.com/user/repo",
+      provider: "openrouter",
+      use_graphify: true,
+    });
+  });
+});
+
+// ── getScan ─────────────────────────────────────────────────────────────
+
+describe("getScan", () => {
+  it("GETs /api/v1/scans/{id} and returns the scan detail", async () => {
+    const scan = { id: "s1", repo_url: "https://github.com/u/r", status: "completed" };
+    fetchMock.mockResolvedValue(mockResponse(scan));
+
+    const result = await getScan("s1");
+    expect(result.id).toBe("s1");
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${DEFAULT_API}/api/v1/scans/s1`);
+    expect(opts.method).toBeUndefined();
+  });
+});
+
+// ── listScans ───────────────────────────────────────────────────────────
+
+describe("listScans", () => {
+  it("GETs /api/v1/scans/ and returns an array", async () => {
+    fetchMock.mockResolvedValue(mockResponse([{ id: "s1" }, { id: "s2" }]));
+    const result = await listScans();
+    expect(result).toHaveLength(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${DEFAULT_API}/api/v1/scans/`);
+  });
+});
+
+// ── getScanDiff ─────────────────────────────────────────────────────────
+
+describe("getScanDiff", () => {
+  it("GETs the diff endpoint with the compare query param", async () => {
+    fetchMock.mockResolvedValue(mockResponse({ new: [], resolved: [], persisted: [] }));
+    await getScanDiff("new-id", "old-id");
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${DEFAULT_API}/api/v1/scans/new-id/diff?compare=old-id`,
+    );
+  });
+
+  it("encodes the compare id", async () => {
+    fetchMock.mockResolvedValue(mockResponse({ new: [], resolved: [], persisted: [] }));
+    await getScanDiff("a b", "c/d");
+    expect(fetchMock.mock.calls[0][0]).toContain("compare=c%2Fd");
+  });
+});
+
+// ── downloadScanUrl ─────────────────────────────────────────────────────
+
+describe("downloadScanUrl", () => {
+  it("builds the download URL with the format query param", () => {
+    expect(downloadScanUrl("s1", "json")).toBe(
+      `${DEFAULT_API}/api/v1/scans/s1/download?format=json`,
+    );
+    expect(downloadScanUrl("s1", "markdown")).toBe(
+      `${DEFAULT_API}/api/v1/scans/s1/download?format=markdown`,
+    );
+    expect(downloadScanUrl("s1")).toBe(
+      `${DEFAULT_API}/api/v1/scans/s1/download?format=json`,
+    );
+  });
+});
+
+// ── Config profile endpoints ────────────────────────────────────────────
+
+describe("config profiles", () => {
+  it("listConfigProfiles GETs /api/v1/configs/", async () => {
+    fetchMock.mockResolvedValue(mockResponse([{ id: "c1" }]));
+    await listConfigProfiles();
+    expect(fetchMock.mock.calls[0][0]).toBe(`${DEFAULT_API}/api/v1/configs/`);
+  });
+
+  it("matchConfigProfile encodes the repo_url", async () => {
+    fetchMock.mockResolvedValue(mockResponse(null));
+    await matchConfigProfile("https://github.com/user/repo");
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${DEFAULT_API}/api/v1/configs/match?repo_url=https%3A%2F%2Fgithub.com%2Fuser%2Frepo`,
+    );
+  });
+});
+
+// ── Error handling ──────────────────────────────────────────────────────
+
+describe("error handling", () => {
+  it("throws ApiError with status and detail on non-ok response", async () => {
+    fetchMock.mockResolvedValue(
+      mockResponse({ detail: "repo_url is not a public GitHub URL" }, false, 422),
+    );
+
+    await expect(submitScan({ repo_url: "bad" })).rejects.toMatchObject({
+      name: "ApiError",
+      status: 422,
+      message: "repo_url is not a public GitHub URL",
+    });
+  });
+
+  it("falls back to a generic message when body is not JSON", async () => {
+    const res = { ok: false, status: 500, json: () => Promise.reject(new Error("not json")) };
+    fetchMock.mockResolvedValue(res);
+    await expect(getScan("s1")).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("returns undefined for 204 No Content", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 204, json: () => Promise.resolve({}) });
+    const result = await listConfigProfiles();
+    expect(result).toBeUndefined();
+  });
+});
