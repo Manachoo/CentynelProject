@@ -1,38 +1,83 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { listScans, type ScanResponse } from "@/lib/api";
 
-interface Scan {
-  id: string;
-  repo_url: string;
-  status: "pending" | "running" | "completed" | "failed";
-  created_at: string;
-  summary: { total: number } | null;
+const POLL_INTERVAL_MS = 5000;
+
+function StatusBadge({ status }: { status: ScanResponse["status"] }) {
+  const styles: Record<ScanResponse["status"], string> = {
+    completed: "bg-primary/10 text-primary border-primary/20",
+    failed: "bg-destructive/10 text-destructive border-destructive/20",
+    running: "bg-blue-500/10 text-blue-400 border-blue-500/20 animate-pulse",
+    pending: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+  };
+  return (
+    <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium border ${styles[status]}`}>
+      {status.toUpperCase()}
+    </span>
+  );
+}
+
+function SeverityMiniBar({ scan }: { scan: ScanResponse }) {
+  const sev = scan.summary?.by_severity;
+  if (!sev) return <span className="text-gray-500">-</span>;
+
+  const critical = sev.critical || 0;
+  const warning = sev.warning || 0;
+  const suggestion = sev.suggestion || 0;
+  const total = critical + warning + suggestion;
+  if (total === 0) return <span className="text-gray-500">0</span>;
+
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex h-2 w-24 overflow-hidden rounded-full bg-border">
+        {critical > 0 && (
+          <div className="bg-destructive" style={{ width: `${(critical / total) * 100}%` }} />
+        )}
+        {warning > 0 && (
+          <div className="bg-amber-500" style={{ width: `${(warning / total) * 100}%` }} />
+        )}
+        {suggestion > 0 && (
+          <div className="bg-blue-500" style={{ width: `${(suggestion / total) * 100}%` }} />
+        )}
+      </div>
+      <span className="font-bold text-sm">{total}</span>
+      {critical > 0 && <span className="text-xs text-destructive">{critical}C</span>}
+    </div>
+  );
 }
 
 export default function ScansList() {
-  const [scans, setScans] = useState<Scan[]>([]);
+  const router = useRouter();
+  const [scans, setScans] = useState<ScanResponse[]>([]);
   const [loading, setLoading] = useState(true);
 
-  async function fetchScans() {
+  const fetchScans = useCallback(async () => {
     try {
-      const res = await fetch("http://localhost:8000/scans/");
-      const data = await res.json();
+      const data = await listScans();
       setScans(data);
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     fetchScans();
-    // Auto-refresh every 5 seconds
-    const interval = setInterval(fetchScans, 5000);
+
+    // Conditional polling: only refetch while there are pending or running scans.
+    const hasActive = scans.some((s) => s.status === "pending" || s.status === "running");
+    if (!hasActive) return;
+
+    const interval = setInterval(fetchScans, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchScans, scans]);
+
+  const hasActiveScans = scans.some((s) => s.status === "pending" || s.status === "running");
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -42,6 +87,10 @@ export default function ScansList() {
           New Scan
         </Link>
       </div>
+
+      {hasActiveScans && (
+        <p className="text-xs text-gray-500 mb-4 animate-pulse">Auto-refreshing every {POLL_INTERVAL_MS / 1000}s while scans are in progress…</p>
+      )}
 
       {loading ? (
         <div className="text-center text-gray-500 py-12">Loading scans...</div>
@@ -54,47 +103,35 @@ export default function ScansList() {
                 <th className="px-6 py-4 font-medium">Status</th>
                 <th className="px-6 py-4 font-medium">Findings</th>
                 <th className="px-6 py-4 font-medium">Date</th>
-                <th className="px-6 py-4 font-medium text-right">Action</th>
               </tr>
             </thead>
             <tbody>
               {scans.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-gray-500">
+                  <td colSpan={4} className="px-6 py-8 text-center text-gray-500">
                     No scans found. Start your first audit.
                   </td>
                 </tr>
               )}
               {scans.map((scan) => (
-                <tr key={scan.id} className="border-b border-border hover:bg-white/5 transition-colors">
+                <tr
+                  key={scan.id}
+                  onClick={() => router.push(`/scans/${scan.id}`)}
+                  className="border-b border-border hover:bg-white/5 transition-colors cursor-pointer"
+                >
                   <td className="px-6 py-4 font-mono text-sm">{scan.repo_url.replace("https://github.com/", "")}</td>
                   <td className="px-6 py-4">
-                    <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium border
-                      ${scan.status === 'completed' ? 'bg-primary/10 text-primary border-primary/20' : 
-                        scan.status === 'failed' ? 'bg-destructive/10 text-destructive border-destructive/20' : 
-                        'bg-blue-500/10 text-blue-400 border-blue-500/20'}`}
-                    >
-                      {scan.status.toUpperCase()}
-                    </span>
+                    <StatusBadge status={scan.status} />
                   </td>
                   <td className="px-6 py-4">
-                    {scan.summary ? (
-                      <span className="font-bold">{scan.summary.total}</span>
+                    {scan.status === "completed" ? (
+                      <SeverityMiniBar scan={scan} />
                     ) : (
                       <span className="text-gray-500">-</span>
                     )}
                   </td>
                   <td className="px-6 py-4 text-sm text-gray-400">
                     {new Date(scan.created_at).toLocaleString()}
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    {scan.status === 'completed' ? (
-                      <Link href={`/scans/${scan.id}`} className="text-primary hover:underline text-sm font-medium">
-                        View Report
-                      </Link>
-                    ) : (
-                      <span className="text-gray-600 text-sm font-medium">In Progress...</span>
-                    )}
                   </td>
                 </tr>
               ))}
