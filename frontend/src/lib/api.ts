@@ -99,6 +99,26 @@ export interface ScanResponse {
 
 export type ScanDetailResponse = ScanResponse;
 
+/**
+ * Aggregated repo summary — mirrors the backend `RepoSummaryResponse`
+ * returned by `GET /scans/repos`. One row per distinct repo_url with
+ * counts computed at the DB level (no full findings JSONB payload).
+ */
+export interface RepoSummary {
+  repo_url: string;
+  latest_scan_id: string;
+  latest_status: ScanStatus;
+  latest_created_at: string;
+  scan_count: number;
+  total_findings: number;
+  severity_counts: {
+    critical: number;
+    warning: number;
+    suggestion: number;
+  };
+  models_used: string[];
+}
+
 export interface ScanSubmitRequest {
   repo_url: string;
   github_token?: string | null;
@@ -213,6 +233,57 @@ export async function getScan(scanId: string): Promise<ScanDetailResponse> {
 
 export async function listScans(): Promise<ScanResponse[]> {
   return apiFetch<ScanResponse[]>("/scans/");
+}
+
+/**
+ * Fetch aggregated repo summaries — one card per distinct repository.
+ * Used by the `/scans` grid page.
+ */
+export async function listRepos(): Promise<RepoSummary[]> {
+  return apiFetch<RepoSummary[]>("/scans/repos");
+}
+
+/**
+ * Fetch all scans belonging to a specific repository. Used by the repo
+ * detail page (`/scans/repo/[slug]`) to render the latest report + timeline.
+ */
+export async function listScansByRepo(
+  repoUrl: string,
+): Promise<ScanResponse[]> {
+  return apiFetch<ScanResponse[]>(
+    `/scans/?repo_url=${encodeURIComponent(repoUrl)}`,
+  );
+}
+
+/**
+ * Encode a repo URL into a URL-safe base64 slug for the `/scans/repo/[slug]`
+ * dynamic segment. Uses UTF-8-safe encoding so non-ASCII URLs round-trip
+ * correctly (GitHub URLs are ASCII, but this is a robustness guard).
+ */
+export function repoUrlToSlug(repoUrl: string): string {
+  const bytes = new TextEncoder().encode(repoUrl);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Decode a base64 slug back into a repo URL. Throws on invalid base64 so
+ * callers can handle the error (e.g. show a 404).
+ */
+export function slugToRepoUrl(slug: string): string {
+  try {
+    const binary = atob(slug);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  } catch {
+    throw new Error("Invalid repository slug");
+  }
 }
 
 export async function getScanDiff(
