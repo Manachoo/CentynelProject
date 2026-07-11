@@ -27,6 +27,7 @@ from api.models.schemas import (
 from api.services import quota_service, scan_service
 from api.services.fingerprints import compute_scan_diff
 from api.services.markdown_report import render_findings_markdown
+from api.services.pdf_report import render_findings_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -245,7 +246,8 @@ async def download_report(
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
-                "SELECT findings, summary, status FROM scans WHERE id = %s AND user_id = %s",
+                """SELECT findings, summary, status, repo_url, created_at
+                   FROM scans WHERE id = %s AND user_id = %s""",
                 (scan_id, user["id"]),
             )
             row = cur.fetchone()
@@ -255,7 +257,7 @@ async def download_report(
     if not row:
         raise HTTPException(status_code=404, detail="Scan not found")
     if row["status"] != "completed":
-        raise HTTPException(status_code=400, detail="Scan not yet completed")
+        raise HTTPException(status_code=400, detail="Scan not completed")
 
     findings = row["findings"]
     summary = row.get("summary")
@@ -265,6 +267,19 @@ async def download_report(
     if format == "markdown":
         markdown = render_findings_markdown(findings, summary)
         return Response(content=markdown, media_type="text/markdown")
+
+    if format == "pdf":
+        pdf_bytes = render_findings_pdf(
+            findings,
+            summary,
+            repo_url=row.get("repo_url", ""),
+            scan_date=row.get("created_at"),
+        )
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename=scan-{scan_id}.pdf"},
+        )
 
     raise HTTPException(status_code=400, detail=f"Unsupported format: {format}")
 
