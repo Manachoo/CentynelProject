@@ -4,22 +4,9 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { listScans, type ScanResponse } from "@/lib/api";
+import { StatusBadge } from "@/components/StatusBadge";
 
 const POLL_INTERVAL_MS = 5000;
-
-function StatusBadge({ status }: { status: ScanResponse["status"] }) {
-  const styles: Record<ScanResponse["status"], string> = {
-    completed: "bg-primary/10 text-primary border-primary/20",
-    failed: "bg-destructive/10 text-destructive border-destructive/20",
-    running: "bg-blue-500/10 text-blue-400 border-blue-500/20 animate-pulse",
-    pending: "bg-amber-500/10 text-amber-400 border-amber-500/20",
-  };
-  return (
-    <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium border ${styles[status]}`}>
-      {status.toUpperCase()}
-    </span>
-  );
-}
 
 function SeverityMiniBar({ scan }: { scan: ScanResponse }) {
   const sev = scan.summary?.by_severity;
