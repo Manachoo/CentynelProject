@@ -115,6 +115,9 @@ describe("downloadScanUrl", () => {
     expect(downloadScanUrl("s1", "markdown")).toBe(
       `${DEFAULT_API}/api/v1/scans/s1/download?format=markdown`,
     );
+    expect(downloadScanUrl("s1", "pdf")).toBe(
+      `${DEFAULT_API}/api/v1/scans/s1/download?format=pdf`,
+    );
     expect(downloadScanUrl("s1")).toBe(
       `${DEFAULT_API}/api/v1/scans/s1/download?format=json`,
     );

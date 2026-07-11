@@ -230,7 +230,7 @@ export async function getScanDiff(
  */
 export function downloadScanUrl(
   scanId: string,
-  format: "json" | "markdown" = "json",
+  format: "json" | "markdown" | "pdf" = "json",
 ): string {
   return `${API_BASE_URL}${API_PREFIX}/scans/${scanId}/download?format=${format}`;
 }
