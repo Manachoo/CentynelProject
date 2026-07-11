@@ -188,3 +188,41 @@ class ConfigProfileResponse(BaseModel):
     api_key: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+
+
+# ── Repo Summary Schemas ─────────────────────────────────────────
+
+class SeverityCounts(BaseModel):
+    """Aggregated severity breakdown across all scans for a single repo."""
+
+    critical: int = 0
+    warning: int = 0
+    suggestion: int = 0
+
+    @field_validator("critical", "warning", "suggestion")
+    @classmethod
+    def _non_negative(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError("severity counts must be non-negative")
+        return v
+
+
+class RepoSummaryResponse(BaseModel):
+    """One row per distinct repo_url for ``GET /scans/repos``.
+
+    Aggregated at the DB level via CTEs — never includes the full findings
+    JSONB. ``models_used`` is sourced from ``scan_configs.model`` via LEFT JOIN;
+    repos scanned without a config profile report an empty list (design
+    decision 3 — accepted gap, follow-up to persist ``model_name`` per scan).
+    """
+
+    model_config = {"extra": "ignore"}
+
+    repo_url: str
+    latest_scan_id: UUID
+    latest_status: ScanStatus
+    latest_created_at: datetime
+    scan_count: int
+    total_findings: int
+    severity_counts: SeverityCounts = SeverityCounts()
+    models_used: list[str] = Field(default_factory=list)

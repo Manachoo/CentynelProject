@@ -7,6 +7,7 @@ Works in two modes:
 
 import json
 import logging
+from typing import Optional
 from uuid import UUID
 
 import psycopg2
@@ -16,10 +17,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from api.config import settings
 from api.dependencies import get_current_user
 from api.models.schemas import (
+    RepoSummaryResponse,
     ScanDetailResponse,
     ScanResponse,
     ScanSubmitRequest,
     ScanSubmitResponse,
+    SeverityCounts,
 )
 from api.services import quota_service, scan_service
 from api.services.fingerprints import compute_scan_diff
@@ -30,6 +33,74 @@ logger = logging.getLogger(__name__)
 psycopg2.extras.register_uuid()
 
 router = APIRouter(prefix="/scans", tags=["scans"])
+
+
+# ── Repo summary query ─────────────────────────────────────────────────────
+# Single statement using three CTEs:
+#   latest  — newest scan per repo (DISTINCT ON + ORDER BY created_at DESC)
+#   agg     — per-repo aggregation of scan counts + severity totals from the
+#             summary JSONB (never pulls the full findings JSONB payload)
+#   models  — distinct model names sourced from scan_configs via LEFT JOIN
+# All three CTEs bind the user_id, so the composite index
+# idx_scans_user_repo_created (migration 003) serves every access path.
+REPO_SUMMARY_SQL = """
+WITH latest AS (
+    SELECT DISTINCT ON (repo_url) id, repo_url, status, created_at
+    FROM scans
+    WHERE user_id = %s
+    ORDER BY repo_url, created_at DESC
+),
+agg AS (
+    SELECT repo_url,
+           COUNT(*)                                                  AS scan_count,
+           COALESCE(SUM(COALESCE((summary->>'total')::int, 0)), 0)   AS total_findings,
+           COALESCE(SUM((summary->'by_severity'->>'critical')::int), 0)   AS critical_count,
+           COALESCE(SUM((summary->'by_severity'->>'warning')::int), 0)    AS warning_count,
+           COALESCE(SUM((summary->'by_severity'->>'suggestion')::int), 0) AS suggestion_count
+    FROM scans
+    WHERE user_id = %s
+    GROUP BY repo_url
+),
+models AS (
+    SELECT s.repo_url,
+           COALESCE(array_agg(DISTINCT c.model) FILTER (WHERE c.model IS NOT NULL), '{}') AS models_used
+    FROM scans s
+    LEFT JOIN scan_configs c ON c.id = s.config_profile_id
+    WHERE s.user_id = %s
+    GROUP BY s.repo_url
+)
+SELECT l.repo_url, l.id, l.status, l.created_at,
+       a.scan_count, a.total_findings,
+       a.critical_count, a.warning_count, a.suggestion_count,
+       m.models_used
+FROM latest l
+JOIN agg a USING (repo_url)
+LEFT JOIN models m USING (repo_url)
+ORDER BY l.created_at DESC;
+"""
+
+
+def _row_to_repo_summary(row: dict) -> RepoSummaryResponse:
+    """Map a RealDictCursor row from REPO_SUMMARY_SQL to RepoSummaryResponse.
+
+    The query columns (id, status, created_at, *_count) are renamed and nested
+    into the response shape (latest_*, severity_counts). Pure function — no
+    DB/HTTP side effects — so it is straightforward to unit-test in isolation.
+    """
+    return RepoSummaryResponse(
+        repo_url=row["repo_url"],
+        latest_scan_id=row["id"],
+        latest_status=row["status"],
+        latest_created_at=row["created_at"],
+        scan_count=row["scan_count"],
+        total_findings=row["total_findings"],
+        severity_counts=SeverityCounts(
+            critical=row["critical_count"],
+            warning=row["warning_count"],
+            suggestion=row["suggestion_count"],
+        ),
+        models_used=row.get("models_used") or [],
+    )
 
 
 def _get_conn():
@@ -87,6 +158,27 @@ async def submit_scan(
     return ScanSubmitResponse(message="Scan queued", scan_id=scan_id)
 
 
+@router.get("/repos", response_model=list[RepoSummaryResponse])
+async def list_repo_summaries(
+    user: dict = Depends(get_current_user),
+):
+    """Return one aggregated row per distinct repo_url for the user.
+
+    Computes counts at the database level via CTEs — never pulls the full
+    findings JSONB. Ordered by latest_created_at DESC. Models are sourced from
+    scan_configs via LEFT JOIN; profile-less scans report an empty models list.
+    """
+    conn = _get_conn()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(REPO_SUMMARY_SQL, (user["id"], user["id"], user["id"]))
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    return [_row_to_repo_summary(r) for r in rows]
+
+
 @router.get("/{scan_id}", response_model=ScanDetailResponse)
 async def get_scan(
     scan_id: UUID,
@@ -112,16 +204,29 @@ async def get_scan(
 
 @router.get("/", response_model=list[ScanResponse])
 async def list_scans(
+    repo_url: Optional[str] = None,
     user: dict = Depends(get_current_user),
 ):
-    """List all scans for the authenticated user, newest first."""
+    """List all scans for the authenticated user, newest first.
+
+    Optional ``repo_url`` filters the listing to a single repository — used by
+    the repo detail page to render the full scan timeline.
+    """
     conn = _get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute(
-                "SELECT * FROM scans WHERE user_id = %s ORDER BY created_at DESC LIMIT 50",
-                (user["id"],),
-            )
+            if repo_url:
+                cur.execute(
+                    """SELECT * FROM scans
+                       WHERE user_id = %s AND repo_url = %s
+                       ORDER BY created_at DESC LIMIT 50""",
+                    (user["id"], repo_url),
+                )
+            else:
+                cur.execute(
+                    "SELECT * FROM scans WHERE user_id = %s ORDER BY created_at DESC LIMIT 50",
+                    (user["id"],),
+                )
             rows = cur.fetchall()
     finally:
         conn.close()
