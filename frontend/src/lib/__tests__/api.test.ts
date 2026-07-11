@@ -11,6 +11,10 @@ import {
   updateConfigProfile,
   deleteConfigProfile,
   matchConfigProfile,
+  listRepos,
+  listScansByRepo,
+  repoUrlToSlug,
+  slugToRepoUrl,
 } from "../api";
 
 // ── Mock global fetch ───────────────────────────────────────────────────
@@ -121,6 +125,57 @@ describe("downloadScanUrl", () => {
     expect(downloadScanUrl("s1")).toBe(
       `${DEFAULT_API}/api/v1/scans/s1/download?format=json`,
     );
+  });
+});
+
+// ── listRepos ───────────────────────────────────────────────────────────
+
+describe("listRepos", () => {
+  it("GETs /api/v1/scans/repos and returns an array", async () => {
+    fetchMock.mockResolvedValue(mockResponse([{ repo_url: "https://github.com/u/r" }]));
+    const result = await listRepos();
+    expect(result).toHaveLength(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${DEFAULT_API}/api/v1/scans/repos`);
+  });
+});
+
+// ── listScansByRepo ─────────────────────────────────────────────────────
+
+describe("listScansByRepo", () => {
+  it("GETs /api/v1/scans/ with encoded repo_url query param", async () => {
+    fetchMock.mockResolvedValue(mockResponse([]));
+    await listScansByRepo("https://github.com/user/repo");
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${DEFAULT_API}/api/v1/scans/?repo_url=https%3A%2F%2Fgithub.com%2Fuser%2Frepo`,
+    );
+  });
+});
+
+// ── repoUrlToSlug / slugToRepoUrl ───────────────────────────────────────
+
+describe("repoUrlToSlug / slugToRepoUrl round-trip", () => {
+  it("round-trips a plain GitHub URL", () => {
+    const url = "https://github.com/user/repo";
+    expect(slugToRepoUrl(repoUrlToSlug(url))).toBe(url);
+  });
+
+  it("round-trips a URL with hyphens and underscores", () => {
+    const url = "https://github.com/user/repo-name_v2";
+    expect(slugToRepoUrl(repoUrlToSlug(url))).toBe(url);
+  });
+
+  it("round-trips a URL with non-ASCII characters (UTF-8 safe)", () => {
+    const url = "https://github.com/user/répo-ßeta";
+    expect(slugToRepoUrl(repoUrlToSlug(url))).toBe(url);
+  });
+
+  it("produces stable output identical to btoa for ASCII URLs", () => {
+    const url = "https://github.com/user/repo";
+    expect(repoUrlToSlug(url)).toBe(btoa(url));
+  });
+
+  it("throws on invalid base64 slug", () => {
+    expect(() => slugToRepoUrl("!!!not-valid-base64!!!")).toThrow();
   });
 });
 
