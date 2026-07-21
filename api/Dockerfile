@@ -4,6 +4,11 @@
 
 FROM python:3.12-slim
 
+# Pull the Docker CLI binary from the official docker:cli image so the
+# Celery worker can talk to the host Docker daemon (mounted socket) to
+# spawn ephemeral audit containers. CLI-only — no daemon, no privileges.
+COPY --from=docker:cli /usr/local/bin/docker /usr/local/bin/docker
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
