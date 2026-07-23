@@ -4,7 +4,11 @@ from celery import Celery
 
 from api.config import settings
 
-app = Celery("ia-forense-api")
+# include= forces the worker to import api.tasks.audit_task at startup so
+# run_audit registers. autodiscover_tasks(["api.tasks"]) was silently broken:
+# it looks for a nonexistent api.tasks.tasks submodule (related_name="tasks"
+# is appended to each listed package), leaving the worker with zero tasks.
+app = Celery("ia-forense-api", include=["api.tasks.audit_task"])
 
 app.conf.update(
     broker_url=settings.celery_broker_url,
@@ -18,6 +22,3 @@ app.conf.update(
     task_acks_late=True,  # Re-deliver if worker crashes mid-task
     worker_prefetch_multiplier=1,  # One task at a time (heavy tasks)
 )
-
-# Auto-discover tasks in the tasks module
-app.autodiscover_tasks(["api.tasks"])

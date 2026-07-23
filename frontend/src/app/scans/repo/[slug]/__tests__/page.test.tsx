@@ -50,6 +50,14 @@ const mockScan = {
 
 const SUSPENSE_FALLBACK = "page is suspending";
 
+/** Encode a string the way `repoUrlToSlug` does (base64url, no padding). */
+function toBase64Url(str: string): string {
+  return btoa(str)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
 /** Render the page wrapped in a Suspense + awaited act call. */
 async function renderPage(slug: string) {
   await act(async () => {
@@ -66,7 +74,13 @@ async function renderPage(slug: string) {
 beforeEach(() => {
   listScansByRepoMock.mockReset();
   slugToRepoUrlMock.mockReset();
-  slugToRepoUrlMock.mockImplementation((slug: string) => atob(slug));
+  slugToRepoUrlMock.mockImplementation((slug: string) => {
+    const padded = slug
+      .replace(/-/g, "+")
+      .replace(/_/g, "/")
+      .padEnd(slug.length + ((4 - (slug.length % 4)) % 4), "=");
+    return atob(padded);
+  });
 });
 
 // ── Tests ───────────────────────────────────────────────────────────────
@@ -75,8 +89,24 @@ describe("RepoDetailPage", () => {
   it("shows component-level loading state while fetch is pending", async () => {
     // Never-resolving fetch keeps loading=true.
     listScansByRepoMock.mockReturnValue(new Promise<never>(() => {}));
-    await renderPage(btoa("https://github.com/user/repo"));
+    await renderPage(toBase64Url("https://github.com/user/repo"));
     expect(screen.getByText("Loading repository...")).toBeInTheDocument();
+  });
+
+  it("shows error for an empty slug", async () => {
+    await renderPage("");
+    expect(
+      screen.getByText(/invalid repository identifier/i),
+    ).toBeInTheDocument();
+    expect(slugToRepoUrlMock).not.toHaveBeenCalled();
+  });
+
+  it("shows error for a whitespace-only slug", async () => {
+    await renderPage("   ");
+    expect(
+      screen.getByText(/invalid repository identifier/i),
+    ).toBeInTheDocument();
+    expect(slugToRepoUrlMock).not.toHaveBeenCalled();
   });
 
   it("shows error for an invalid slug", async () => {
@@ -91,7 +121,7 @@ describe("RepoDetailPage", () => {
 
   it("shows 'no scans found' when repo has zero scans", async () => {
     listScansByRepoMock.mockResolvedValue([]);
-    await renderPage(btoa("https://github.com/user/repo"));
+    await renderPage(toBase64Url("https://github.com/user/repo"));
     expect(
       screen.getByText(/no scans found for this repository/i),
     ).toBeInTheDocument();
@@ -99,7 +129,7 @@ describe("RepoDetailPage", () => {
 
   it("renders ReportBody and ScanTimeline for the latest scan", async () => {
     listScansByRepoMock.mockResolvedValue([mockScan]);
-    await renderPage(btoa("https://github.com/user/repo"));
+    await renderPage(toBase64Url("https://github.com/user/repo"));
     // Page header
     expect(screen.getByText("Repository History")).toBeInTheDocument();
     // Latest scan section label

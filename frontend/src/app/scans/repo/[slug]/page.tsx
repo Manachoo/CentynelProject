@@ -6,9 +6,9 @@
  * all scans for that repository below. Download buttons (JSON, MD, PDF)
  * appear on the latest scan header and on each timeline entry.
  *
- * The `slug` path segment is a base64-encoded repo URL (see `repoUrlToSlug`
- * in api.ts). Invalid base64 or a repo with zero scans renders an inline
- * 404-style message with a back link to `/scans`.
+ * The `slug` path segment is a base64url-encoded repo URL (RFC 4648, see
+ * `repoUrlToSlug` in api.ts). An invalid slug or a repo with zero scans
+ * renders an inline 404-style message with a back link to `/scans`.
  */
 
 import { useEffect, useState, use } from "react";
@@ -57,11 +57,19 @@ export default function RepoDetailPage({
 
   useEffect(() => {
     async function fetchData() {
+      if (!slug || !slug.trim()) {
+        console.warn("Repo detail page received empty or whitespace-only slug:", slug);
+        setError("Invalid repository identifier. Return to the scans page and select a repository.");
+        setLoading(false);
+        return;
+      }
+
       let decoded: string;
       try {
         decoded = slugToRepoUrl(slug);
       } catch {
-        setError("Invalid repository identifier.");
+        console.warn("Failed to decode slug:", slug);
+        setError("Invalid repository identifier. Return to the scans page and select a repository.");
         setLoading(false);
         return;
       }

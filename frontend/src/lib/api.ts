@@ -221,7 +221,7 @@ async function apiFetch<T>(
 export async function submitScan(
   payload: ScanSubmitRequest,
 ): Promise<ScanSubmitResponse> {
-  return apiFetch<ScanSubmitResponse>("/scans/", {
+  return apiFetch<ScanSubmitResponse>("/scans", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -232,7 +232,7 @@ export async function getScan(scanId: string): Promise<ScanDetailResponse> {
 }
 
 export async function listScans(): Promise<ScanResponse[]> {
-  return apiFetch<ScanResponse[]>("/scans/");
+  return apiFetch<ScanResponse[]>("/scans");
 }
 
 /**
@@ -251,14 +251,16 @@ export async function listScansByRepo(
   repoUrl: string,
 ): Promise<ScanResponse[]> {
   return apiFetch<ScanResponse[]>(
-    `/scans/?repo_url=${encodeURIComponent(repoUrl)}`,
+    `/scans?repo_url=${encodeURIComponent(repoUrl)}`,
   );
 }
 
 /**
- * Encode a repo URL into a URL-safe base64 slug for the `/scans/repo/[slug]`
- * dynamic segment. Uses UTF-8-safe encoding so non-ASCII URLs round-trip
- * correctly (GitHub URLs are ASCII, but this is a robustness guard).
+ * Encode a repo URL into a URL-safe base64url slug (RFC 4648) for the
+ * `/scans/repo/[slug]` dynamic segment. Maps `+`→`-`, `/`→`_` and strips
+ * `=` padding so the slug never needs URL-encoding in the path. Uses
+ * UTF-8-safe encoding so non-ASCII URLs round-trip correctly (GitHub URLs
+ * are ASCII, but this is a robustness guard).
  */
 export function repoUrlToSlug(repoUrl: string): string {
   const bytes = new TextEncoder().encode(repoUrl);
@@ -266,16 +268,28 @@ export function repoUrlToSlug(repoUrl: string): string {
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return btoa(binary);
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 /**
- * Decode a base64 slug back into a repo URL. Throws on invalid base64 so
- * callers can handle the error (e.g. show a 404).
+ * Decode a base64url slug back into a repo URL. Restores base64 padding
+ * and converts URL-safe chars back before `atob`. Anything outside the
+ * base64url alphabet — including legacy base64 slugs with `=` padding —
+ * is rejected so callers can handle the error (e.g. show a 404).
  */
 export function slugToRepoUrl(slug: string): string {
   try {
-    const binary = atob(slug);
+    if (!/^[A-Za-z0-9\-_]+$/.test(slug)) {
+      throw new Error("Invalid repository slug");
+    }
+    const padded = slug
+      .replace(/-/g, "+")
+      .replace(/_/g, "/")
+      .padEnd(slug.length + ((4 - (slug.length % 4)) % 4), "=");
+    const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);

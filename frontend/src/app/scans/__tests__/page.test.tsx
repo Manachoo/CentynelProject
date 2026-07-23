@@ -11,7 +11,8 @@ import ScansList from "../page";
 
 vi.mock("@/lib/api", () => ({
   listRepos: vi.fn(),
-  repoUrlToSlug: (url: string) => btoa(url),
+  repoUrlToSlug: (url: string) =>
+    btoa(url).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
 }));
 
 vi.mock("next/navigation", () => ({
