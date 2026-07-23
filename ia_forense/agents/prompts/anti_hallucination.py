@@ -11,7 +11,7 @@ ANTI_HALLUCINATION_BLOCK = """
 ANTI-HALLUCINATION RULES (MANDATORY):
 1. Every file_path MUST exist in the provided valid file inventory.
 2. Every data_flow_trace must reference real code from the provided context.
-3. If you cannot prove the vulnerability with the given code, DISCARD the finding.
+3. If you cannot fully prove the vulnerability with the given code, STILL REPORT IT but set blast_radius="Isolated" and note the uncertainty in the evidence field. Only discard if you are confident the finding is a false positive.
 4. Never invent file paths, function names, or code snippets not present in the context.
 5. Never use placeholder values like "string", "n/a", "todo", "example", or "placeholder" in any field.
 """

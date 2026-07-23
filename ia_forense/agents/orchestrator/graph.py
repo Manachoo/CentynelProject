@@ -153,6 +153,10 @@ def _run_guardian_node(
         findings_list = run_guardian(
             llm, state["heatmap"], state.get("code_context", ""), **kwargs
         )
+        if not findings_list:
+            logger.warning("Guardian returned 0 findings — possible anti-hallucination over-filtering")
+        else:
+            logger.info("Guardian returned %d findings", len(findings_list))
         return {"findings": findings_list}
     except Exception:
         logger.exception("Guardian agent failed")
@@ -185,6 +189,10 @@ def _run_hunter_node(
         findings_list = run_hunter(
             llm, state["heatmap"], state.get("code_context", ""), **kwargs
         )
+        if not findings_list:
+            logger.warning("Hunter returned 0 findings — possible anti-hallucination over-filtering")
+        else:
+            logger.info("Hunter returned %d findings", len(findings_list))
         return {"findings": findings_list}
     except Exception:
         logger.exception("Hunter agent failed")
@@ -217,6 +225,10 @@ def _run_inquisitor_node(
         findings_list = run_inquisitor(
             llm, state["heatmap"], state.get("code_context", ""), **kwargs
         )
+        if not findings_list:
+            logger.warning("Inquisitor returned 0 findings — possible anti-hallucination over-filtering")
+        else:
+            logger.info("Inquisitor returned %d findings", len(findings_list))
         return {"findings": findings_list}
     except Exception:
         logger.exception("Inquisitor agent failed")
