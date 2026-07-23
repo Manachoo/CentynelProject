@@ -61,13 +61,13 @@ def _line_range(f: dict) -> str:
 
 
 def _truncate_fix(text: str) -> str:
-    """Clip long suggested_fix strings to MAX_FIX_LINE_COUNT lines."""
+    """Clip long suggested_fix strings to MAX_FIX_LINES_COUNT lines."""
     if not text:
         return ""
     lines = str(text).splitlines()
-    if len(lines) <= MAX_FIX_LINE_COUNT:
+    if len(lines) <= MAX_FIX_LINES_COUNT:
         return text
-    return "\n".join(lines[:MAX_FIX_LINE_COUNT]) + f"\n{TRUNCATION_NOTE}"
+    return "\n".join(lines[:MAX_FIX_LINES_COUNT]) + f"\n{TRUNCATION_NOTE}"
 
 
 def _group_by_category(findings: list[dict]) -> list[tuple[str, list[dict]]]:
