@@ -12,7 +12,7 @@ FROM python:3.11-slim AS builder
 RUN pip install --no-cache-dir --prefix=/install semgrep
 
 # -- gitleaks (download binary from GitHub releases) --
-ARG GITLEAKS_VERSION=8.21.2
+ARG GITLEAKS_VERSION=8.30.1
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && rm -rf /tmp/gitleaks /tmp/gitleaks.tar.gz
 
 # -- trivy (download binary from GitHub releases) --
-ARG TRIVY_VERSION=0.71.0
+ARG TRIVY_VERSION=0.72.0
 RUN curl -sSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
        -o /tmp/trivy.tar.gz \
     && mkdir -p /tmp/trivy \

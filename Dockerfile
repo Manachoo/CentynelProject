@@ -17,8 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # -- SAST tools: gitleaks + trivy (pinned, downloaded from GitHub releases) --
 # Layer order: stable binary downloads before the volatile Python source COPY,
 # so edits to ia_forense/ reuse the cached download layer.
-ARG GITLEAKS_VERSION=8.21.2
-ARG TRIVY_VERSION=0.71.0
+ARG GITLEAKS_VERSION=8.30.1
+ARG TRIVY_VERSION=0.72.0
 RUN curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz \
     && mkdir -p /tmp/gitleaks \
     && tar -xzf /tmp/gitleaks.tar.gz -C /tmp/gitleaks \
@@ -33,6 +33,8 @@ RUN curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAK
 
 # Build-time smoke check: fail the build if either binary is non-functional.
 RUN gitleaks version && trivy --version
+
+RUN trivy image --download-db-only --no-progress 2>&1 || true
 
 WORKDIR /app
 
