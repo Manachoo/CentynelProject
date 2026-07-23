@@ -132,19 +132,25 @@ def _run_audit_container(
 
     result = subprocess.run(
         cmd,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         timeout=settings.audit_timeout_seconds,
     )
 
+    # Stream stderr (agent logs, progress) to worker logs for real-time diagnostics.
+    for line in result.stderr.splitlines():
+        stripped = line.strip()
+        if stripped:
+            logger.info("[audit] %s", stripped)
+
     if result.returncode != 0:
-        logger.error("Audit container stderr: %s", result.stderr)
         raise RuntimeError(f"Audit container failed with exit code {result.returncode}")
 
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError:
-        logger.error("Failed to parse audit output as JSON: %s", result.stdout[:500])
+        logger.error("Failed to parse audit output as JSON")
         raise RuntimeError("Audit output is not valid JSON")
 
 
