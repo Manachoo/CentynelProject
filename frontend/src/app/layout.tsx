@@ -36,7 +36,7 @@ export default function RootLayout({
         <footer className="border-t border-border/40 py-2">
           <div className="container mx-auto px-4 flex items-center justify-end gap-3">
             <span className="text-[11px] text-muted-foreground/60">
-              v test antialucinacion
+              v test alucinacion v2
             </span>
             <span className="text-[11px] text-muted-foreground/40">·</span>
             <Link
