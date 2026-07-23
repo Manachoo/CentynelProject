@@ -121,6 +121,8 @@ services:
       # Quota enforcement — disabled for local MVP dev.
       IA_QUOTA_ENABLED: "false"
       DOCKER_HOST: unix:///var/run/docker.sock
+      # Audit container timeout in seconds (default: 600 — too tight for real repos)
+      IA_AUDIT_TIMEOUT_SECONDS: ${IA_AUDIT_TIMEOUT_SECONDS:-1800}
     volumes:
       # Docker socket — worker spawns containers on the HOST Docker daemon
       - /var/run/docker.sock:/var/run/docker.sock
