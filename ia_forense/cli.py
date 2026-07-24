@@ -208,6 +208,8 @@ def audit(
 
     if verbose:
         logging.basicConfig(level=logging.DEBUG, stream=sys.stderr)
+    else:
+        logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
 
     # --- 1. Load config ---
     config = AuditConfig()
