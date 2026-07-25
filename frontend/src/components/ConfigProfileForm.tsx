@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import type { ConfigProfileCreate } from "@/lib/api";
 
 const PROVIDERS = [
@@ -40,6 +41,7 @@ export function ConfigProfileForm({
   onSecondarySubmit?: (values: ConfigProfileCreate) => void;
   error: string | null;
 }) {
+  const t = useTranslations("ConfigForm");
   const [name, setName] = useState(initialValues?.name || "");
   const [repoUrl, setRepoUrl] = useState(initialValues?.repo_url || "");
   const [provider, setProvider] = useState(
@@ -91,37 +93,35 @@ export function ConfigProfileForm({
       )}
 
       <div className="space-y-2">
-        <label className="text-sm font-medium">Profile Name</label>
+        <label className="text-sm font-medium">{t("nameLabel")}</label>
         <input
           required
           name="name"
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Production backend"
+          placeholder={t("namePlaceholder")}
           className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
         />
       </div>
 
       <div className="space-y-2">
-        <label className="text-sm font-medium">Repository URL</label>
+        <label className="text-sm font-medium">{t("repoLabel")}</label>
         <input
           required
           name="repo_url"
           type="url"
           value={repoUrl}
           onChange={(e) => setRepoUrl(e.target.value)}
-          placeholder="https://github.com/user/repo"
+          placeholder={t("repoPlaceholder")}
           className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary font-mono text-sm"
         />
-        <p className="text-xs text-gray-500">
-          Scans submitted for this exact URL auto-match this profile.
-        </p>
+        <p className="text-xs text-gray-500">{t("repoHint")}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
-          <label className="text-sm font-medium">Provider</label>
+          <label className="text-sm font-medium">{t("providerLabel")}</label>
           <select
             name="provider"
             value={provider}
@@ -136,26 +136,26 @@ export function ConfigProfileForm({
           </select>
         </div>
         <div className="space-y-2">
-          <label className="text-sm font-medium">Model (Optional)</label>
+          <label className="text-sm font-medium">{t("modelLabel")}</label>
           <input
             name="model"
             type="text"
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder="e.g. anthropic/claude-3.5-sonnet"
+            placeholder={t("modelPlaceholder")}
             className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
       </div>
 
       <div className="space-y-2">
-        <label className="text-sm font-medium">API Key (Optional)</label>
+        <label className="text-sm font-medium">{t("apiKeyLabel")}</label>
         <input
           name="api_key"
           type="password"
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          placeholder="Stored on the profile; overrides server default"
+          placeholder={t("apiKeyPlaceholder")}
           className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary font-mono text-sm"
         />
       </div>
@@ -168,7 +168,7 @@ export function ConfigProfileForm({
           className="w-4 h-4 rounded border-border"
         />
         <span className="text-sm font-medium">
-          Enable Graphify code-graph indexing
+          {t("graphifyLabel")}
         </span>
       </label>
 
@@ -178,7 +178,7 @@ export function ConfigProfileForm({
           type="submit"
           className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 rounded-md transition-colors disabled:opacity-50"
         >
-          {submittingPrimary ? "Saving…" : primaryLabel}
+          {submittingPrimary ? t("saving") : primaryLabel}
         </button>
 
         {onSecondarySubmit && secondaryLabel && (
@@ -189,7 +189,7 @@ export function ConfigProfileForm({
               onClick={handleSecondary}
               className="w-full bg-primary/20 text-primary hover:bg-primary/30 border border-primary/20 font-bold py-3 rounded-md transition-colors disabled:opacity-50"
             >
-              {submittingSecondary ? "Saving…" : secondaryLabel}
+              {submittingSecondary ? t("saving") : secondaryLabel}
             </button>
             {secondaryHint && (
               <p className="text-xs text-gray-500 text-center">{secondaryHint}</p>

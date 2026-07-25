@@ -3,6 +3,7 @@
 import { useEffect, useState, use, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   getScan,
   getScanDiff,
@@ -16,6 +17,7 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const searchParams = useSearchParams();
   const compareId = searchParams.get("compare") || "";
+  const t = useTranslations("DiffPage");
 
   const [baseScan, setBaseScan] = useState<ScanDetailResponse | null>(null);
   const [compareScan, setCompareScan] = useState<ScanDetailResponse | null>(
@@ -28,7 +30,7 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
   useEffect(() => {
     async function load() {
       if (!compareId) {
-        setError("Missing ?compare= scan id in the URL.");
+        setError(t("missingCompare"));
         setLoading(false);
         return;
       }
@@ -43,7 +45,7 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
         setDiff(diffData);
       } catch (err) {
         setError(
-          err instanceof Error ? err.message : "Failed to load scan diff",
+          err instanceof Error ? err.message : t("errors.loadFailed"),
         );
       } finally {
         setLoading(false);
@@ -57,7 +59,7 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
   const hasData = !!diff && (diff.new.length + diff.resolved.length + diff.persisted.length > 0);
 
   if (loading) {
-    return <div className="text-center text-gray-500 py-12">Loading diff…</div>;
+    return <div className="text-center text-gray-500 py-12">{t("loading")}</div>;
   }
 
   return (
@@ -65,7 +67,7 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
       {/* Header */}
       <div className="flex flex-wrap justify-between items-start gap-4">
         <div>
-          <h1 className="text-3xl font-bold mb-2">Scan Diff</h1>
+          <h1 className="text-3xl font-bold mb-2">{t("title")}</h1>
           {baseScan && (
             <p className="text-gray-400 font-mono text-sm">
               {baseScan.repo_url}
@@ -73,8 +75,10 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
           )}
           {compareScan && (
             <p className="text-xs text-gray-500 mt-1">
-              Comparing scan {resolvedParams.id.slice(0, 8)} (newer) vs{" "}
-              {compareId.slice(0, 8)} (baseline)
+              {t("comparing", {
+                newer: resolvedParams.id.slice(0, 8),
+                baseline: compareId.slice(0, 8),
+              })}
             </p>
           )}
         </div>
@@ -82,7 +86,7 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
           href={`/scans/${resolvedParams.id}`}
           className="bg-card border border-border hover:bg-white/5 px-4 py-2 rounded text-sm font-medium transition-colors"
         >
-          &larr; Back to scan
+          {t("back")}
         </Link>
       </div>
 
@@ -94,8 +98,7 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
 
       {repoMismatch && !error && (
         <div className="p-4 bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-lg text-sm">
-          ⚠️ The two scans target different repositories. The diff is
-          fingerprint-based and may not be meaningful across repos.
+          {t("repoMismatch")}
         </div>
       )}
 
@@ -104,19 +107,19 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
           {/* Summary stats */}
           <div className="grid grid-cols-3 gap-4">
             <StatCard
-              label="New"
+              label={t("stat.new")}
               icon="🆕"
               value={diff.new.length}
               accent="text-destructive"
             />
             <StatCard
-              label="Resolved"
+              label={t("stat.resolved")}
               icon="✅"
               value={diff.resolved.length}
               accent="text-primary"
             />
             <StatCard
-              label="Persisted"
+              label={t("stat.persisted")}
               icon="🔁"
               value={diff.persisted.length}
               accent="text-gray-300"
@@ -125,31 +128,30 @@ function DiffView({ params }: { params: Promise<{ id: string }> }) {
 
           {!hasData ? (
             <div className="bg-card border border-border rounded-xl p-12 text-center text-gray-500">
-              No fingerprint data available for comparison. Both scans may
-              predate fingerprint storage, or the scans share no findings.
+              {t("noData")}
             </div>
           ) : (
             <div className="space-y-4">
               <DiffSection
-                title="New findings"
+                title={t("section.new.title")}
                 icon="🆕"
                 findings={diff.new}
                 accent="text-destructive"
-                empty="No new findings — nothing introduced since the baseline."
+                empty={t("section.new.empty")}
               />
               <DiffSection
-                title="Resolved findings"
+                title={t("section.resolved.title")}
                 icon="✅"
                 findings={diff.resolved}
                 accent="text-primary"
-                empty="No resolved findings — nothing disappeared since the baseline."
+                empty={t("section.resolved.empty")}
               />
               <DiffSection
-                title="Persisted findings"
+                title={t("section.persisted.title")}
                 icon="🔁"
                 findings={diff.persisted}
                 accent="text-gray-300"
-                empty="No persisted findings — no findings share fingerprints across both scans."
+                empty={t("section.persisted.empty")}
               />
             </div>
           )}
@@ -164,9 +166,10 @@ export default function ScanDiffPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const t = useTranslations("DiffPage");
   return (
     <Suspense
-      fallback={<div className="text-center text-gray-500 py-12">Loading diff…</div>}
+      fallback={<div className="text-center text-gray-500 py-12">{t("loading")}</div>}
     >
       <DiffView params={params} />
     </Suspense>

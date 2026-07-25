@@ -35,7 +35,7 @@ describe("ReportBody", () => {
     expect(screen.getByText("https://github.com/u/r")).toBeInTheDocument();
   });
 
-  it("renders the findings detail heading with the count", () => {
+  it("renders the findings detail heading", () => {
     render(
       <ReportBody
         findings={[finding(), finding({ severity: "Warning" })]}
@@ -43,14 +43,14 @@ describe("ReportBody", () => {
         repoUrl="https://github.com/u/r"
       />,
     );
-    expect(screen.getByText(/Findings Detail \(2\)/)).toBeInTheDocument();
+    expect(screen.getByText("ReportBody.detailsHeading")).toBeInTheDocument();
   });
 
   it("shows the no-vulnerabilities message when findings is empty", () => {
     render(
       <ReportBody findings={[]} summary={null} repoUrl="https://github.com/u/r" />,
     );
-    expect(screen.getByText(/No vulnerabilities detected/i)).toBeInTheDocument();
+    expect(screen.getByText("ReportBody.empty")).toBeInTheDocument();
   });
 
   it("renders summary card values from the summary prop", () => {
@@ -61,7 +61,7 @@ describe("ReportBody", () => {
         repoUrl="https://github.com/u/r"
       />,
     );
-    expect(screen.getByText("Total Findings")).toBeInTheDocument();
+    expect(screen.getByText("ReportBody.total")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
   });
 
@@ -77,7 +77,9 @@ describe("ReportBody", () => {
         repoUrl="https://github.com/u/r"
       />,
     );
-    expect(screen.getByText("Injection")).toBeInTheDocument();
-    expect(screen.getByText("Cryptographic Failure")).toBeInTheDocument();
+    expect(screen.getByText("ReportBody.category.Injection")).toBeInTheDocument();
+    expect(
+      screen.getByText("ReportBody.category.Cryptographic Failure"),
+    ).toBeInTheDocument();
   });
 });

@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * Shared report body — extracts the summary cards grid and category-grouped
  * findings rendering from `scans/[id]/page.tsx` so both the scan detail page
@@ -10,6 +12,7 @@
  */
 
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 import type { AuditFinding, ScanSummary } from "@/lib/api";
 import { FindingCard, groupByCategory } from "@/components/FindingCard";
 
@@ -39,6 +42,7 @@ export function ReportBody({
   summary: ScanSummary | null;
   repoUrl: string;
 }) {
+  const t = useTranslations("ReportBody");
   const grouped = useMemo(() => groupByCategory(findings), [findings]);
 
   const sastSources = useMemo(() => {
@@ -65,24 +69,24 @@ export function ReportBody({
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        <SummaryCard label="Total Findings" value={total} />
+        <SummaryCard label={t("total")} value={total} />
         <SummaryCard
-          label="Critical"
+          label={t("critical")}
           value={criticalCount}
           accent={criticalCount > 0 ? "text-destructive" : ""}
         />
         <SummaryCard
-          label="Warning"
+          label={t("warning")}
           value={warningCount}
           accent={warningCount > 0 ? "text-amber-400" : ""}
         />
         <SummaryCard
-          label="Suggestion"
+          label={t("suggestion")}
           value={suggestionCount}
           accent={suggestionCount > 0 ? "text-blue-400" : ""}
         />
         <SummaryCard
-          label="SAST Sources"
+          label={t("sastSources")}
           value={sastSources.length > 0 ? sastSources.join(", ") : "—"}
         />
       </div>
@@ -90,10 +94,10 @@ export function ReportBody({
       {/* Findings grouped by category */}
       <div className="space-y-4">
         <h2 className="text-xl font-bold border-b border-border pb-2">
-          Findings Detail ({findings.length})
+          {t("detailsHeading", { count: findings.length })}
         </h2>
         {findings.length === 0 ? (
-          <p className="text-gray-500 py-8">No vulnerabilities detected. 🎉</p>
+          <p className="text-gray-500 py-8">{t("empty")}</p>
         ) : (
           Array.from(grouped.entries()).map(([category, items]) => (
             <details
@@ -103,11 +107,11 @@ export function ReportBody({
             >
               <summary className="bg-black/20 px-6 py-3 cursor-pointer hover:bg-black/30 transition-colors flex items-center gap-3">
                 <span className="bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 rounded text-xs font-medium">
-                  {category}
+                  {t(`category.${category}`)}
                 </span>
                 <span className="font-bold">{items.length}</span>
                 <span className="text-sm text-gray-500">
-                  finding{items.length !== 1 ? "s" : ""}
+                  {t("findingsNoun", { count: items.length })}
                 </span>
               </summary>
               <div className="p-4 space-y-4">

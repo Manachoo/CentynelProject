@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * Reusable download action row — renders JSON / Markdown / PDF download
  * anchors for a single scan. Used by ReportBody (scan detail header) and
@@ -8,6 +10,7 @@
  * gate the component on scan status.
  */
 
+import { useTranslations } from "next-intl";
 import { downloadScanUrl } from "@/lib/api";
 
 export function DownloadButtons({
@@ -17,6 +20,7 @@ export function DownloadButtons({
   scanId: string;
   className?: string;
 }) {
+  const t = useTranslations("Downloads");
   const baseClass =
     "bg-card border border-border hover:bg-white/5 px-4 py-2 rounded text-sm font-medium transition-colors";
   return (
@@ -27,7 +31,7 @@ export function DownloadButtons({
         rel="noreferrer"
         className={baseClass}
       >
-        Download JSON
+        {t("json")}
       </a>
       <a
         href={downloadScanUrl(scanId, "markdown")}
@@ -35,7 +39,7 @@ export function DownloadButtons({
         rel="noreferrer"
         className={baseClass}
       >
-        Download MD
+        {t("markdown")}
       </a>
       <a
         href={downloadScanUrl(scanId, "pdf")}
@@ -43,7 +47,7 @@ export function DownloadButtons({
         rel="noreferrer"
         className={baseClass}
       >
-        Download PDF
+        {t("pdf")}
       </a>
     </div>
   );

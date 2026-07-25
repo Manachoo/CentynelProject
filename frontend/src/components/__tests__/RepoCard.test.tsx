@@ -21,7 +21,7 @@ describe("RepoCard", () => {
 
   it("renders the scan count badge", () => {
     render(<RepoCard {...baseRepo} onClick={vi.fn()} />);
-    expect(screen.getByText(/4 scans/i)).toBeInTheDocument();
+    expect(screen.getByText("RepoCard.scans")).toBeInTheDocument();
   });
 
   it("renders each model as a tag", () => {
@@ -44,6 +44,6 @@ describe("RepoCard", () => {
 
   it("renders a status badge", () => {
     render(<RepoCard {...baseRepo} onClick={vi.fn()} />);
-    expect(screen.getByText("COMPLETED")).toBeInTheDocument();
+    expect(screen.getByText("StatusBadge.label.completed")).toBeInTheDocument();
   });
 });

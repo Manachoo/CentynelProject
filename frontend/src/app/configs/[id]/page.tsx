@@ -3,6 +3,7 @@
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   getConfigProfile,
   updateConfigProfile,
@@ -19,6 +20,7 @@ export default function EditConfigPage({
 }) {
   const resolvedParams = use(params);
   const router = useRouter();
+  const t = useTranslations("ConfigEdit");
   const [profile, setProfile] = useState<ConfigProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -32,7 +34,7 @@ export default function EditConfigPage({
         setProfile(data);
       } catch (err) {
         setError(
-          err instanceof Error ? err.message : "Failed to load profile",
+          err instanceof Error ? err.message : t("errors.loadFailed"),
         );
       } finally {
         setLoading(false);
@@ -48,7 +50,7 @@ export default function EditConfigPage({
       await updateConfigProfile(resolvedParams.id, values);
       router.push("/configs");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save profile");
+      setError(err instanceof Error ? err.message : t("errors.saveFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -56,7 +58,7 @@ export default function EditConfigPage({
 
   async function handleDelete() {
     if (!profile) return;
-    if (!window.confirm(`Delete profile "${profile.name}"? This cannot be undone.`)) {
+    if (!window.confirm(t("deleteConfirm", { name: profile.name }))) {
       return;
     }
     setDeleting(true);
@@ -64,21 +66,21 @@ export default function EditConfigPage({
       await deleteConfigProfile(resolvedParams.id);
       router.push("/configs");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete profile");
+      setError(err instanceof Error ? err.message : t("errors.deleteFailed"));
       setDeleting(false);
     }
   }
 
   if (loading) {
-    return <div className="text-center text-gray-500 py-12">Loading profile…</div>;
+    return <div className="text-center text-gray-500 py-12">{t("loading")}</div>;
   }
 
   return (
     <div className="max-w-2xl mx-auto">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2">Edit Config Profile</h1>
+        <h1 className="text-3xl font-bold mb-2">{t("title")}</h1>
         <Link href="/configs" className="text-sm text-gray-400 hover:text-primary">
-          &larr; Back to profiles
+          {t("back")}
         </Link>
       </div>
 
@@ -93,7 +95,7 @@ export default function EditConfigPage({
               use_graphify: profile.use_graphify,
               api_key: profile.api_key || "",
             }}
-            primaryLabel="Save Changes"
+            primaryLabel={t("primaryLabel")}
             submittingPrimary={submitting}
             onPrimarySubmit={handleSave}
             error={error}
@@ -105,13 +107,13 @@ export default function EditConfigPage({
               onClick={handleDelete}
               className="w-full bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20 font-bold py-3 rounded-md transition-colors disabled:opacity-50"
             >
-              {deleting ? "Deleting…" : "Delete Profile"}
+              {deleting ? t("deleting") : t("deleteLabel")}
             </button>
           </div>
         </div>
       ) : (
         <div className="text-center py-12 text-destructive">
-          {error || "Profile not found"}
+          {error || t("notFound")}
         </div>
       )}
     </div>

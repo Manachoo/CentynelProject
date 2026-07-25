@@ -1,9 +1,12 @@
+"use client";
+
 /**
  * Shared status badge — renders a colour-coded pill for a scan's lifecycle
  * state. Extracted from `frontend/src/app/scans/page.tsx` so the scan list,
  * the repo detail timeline, and any future surface use the same presentation.
  */
 
+import { useTranslations } from "next-intl";
 import type { ScanStatus } from "@/lib/api";
 
 const STATUS_STYLES: Record<ScanStatus, string> = {
@@ -14,11 +17,12 @@ const STATUS_STYLES: Record<ScanStatus, string> = {
 };
 
 export function StatusBadge({ status }: { status: ScanStatus }) {
+  const t = useTranslations("StatusBadge");
   return (
     <span
       className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium border ${STATUS_STYLES[status]}`}
     >
-      {status.toUpperCase()}
+      {t(`label.${status}`)}
     </span>
   );
 }

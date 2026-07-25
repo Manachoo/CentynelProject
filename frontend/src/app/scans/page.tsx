@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { listRepos, repoUrlToSlug, type RepoSummary } from "@/lib/api";
 import { RepoCard } from "@/components/RepoCard";
 import { EmptyHistory } from "@/components/EmptyHistory";
@@ -17,6 +18,7 @@ const POLL_INTERVAL_MS = 5000;
 
 export default function ScansList() {
   const router = useRouter();
+  const t = useTranslations("ScansList");
   const [repos, setRepos] = useState<RepoSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -61,24 +63,23 @@ export default function ScansList() {
   return (
     <div className="max-w-5xl mx-auto">
       <div className="flex justify-between items-center mb-8">
-        <h1 className="text-3xl font-bold">Audit History</h1>
+        <h1 className="text-3xl font-bold">{t("title")}</h1>
         <Link
           href="/"
           className="bg-primary text-primary-foreground px-4 py-2 rounded font-medium hover:bg-primary/90"
         >
-          New Scan
+          {t("newScan")}
         </Link>
       </div>
 
       {hasActiveScans && (
         <p className="text-xs text-gray-500 mb-4 animate-pulse">
-          Auto-refreshing every {POLL_INTERVAL_MS / 1000}s while scans are in
-          progress…
+          {t("autoRefresh", { seconds: POLL_INTERVAL_MS / 1000 })}
         </p>
       )}
 
       {loading ? (
-        <div className="text-center text-gray-500 py-12">Loading scans...</div>
+        <div className="text-center text-gray-500 py-12">{t("loading")}</div>
       ) : repos.length === 0 ? (
         <EmptyHistory />
       ) : (

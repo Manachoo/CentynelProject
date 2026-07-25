@@ -13,6 +13,7 @@
 
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import {
   listScansByRepo,
   slugToRepoUrl,
@@ -49,6 +50,7 @@ export default function RepoDetailPage({
 }) {
   const resolvedParams = use(params);
   const slug = resolvedParams.slug;
+  const t = useTranslations("RepoDetail");
 
   const [scans, setScans] = useState<ScanResponse[] | null>(null);
   const [repoUrl, setRepoUrl] = useState("");
@@ -59,7 +61,7 @@ export default function RepoDetailPage({
     async function fetchData() {
       if (!slug || !slug.trim()) {
         console.warn("Repo detail page received empty or whitespace-only slug:", slug);
-        setError("Invalid repository identifier. Return to the scans page and select a repository.");
+        setError(t("invalidSlug"));
         setLoading(false);
         return;
       }
@@ -69,7 +71,7 @@ export default function RepoDetailPage({
         decoded = slugToRepoUrl(slug);
       } catch {
         console.warn("Failed to decode slug:", slug);
-        setError("Invalid repository identifier. Return to the scans page and select a repository.");
+        setError(t("invalidSlug"));
         setLoading(false);
         return;
       }
@@ -80,7 +82,7 @@ export default function RepoDetailPage({
         setScans(data);
       } catch (err) {
         console.error(err);
-        setError("Failed to load scans for this repository.");
+        setError(t("loadFailed"));
       } finally {
         setLoading(false);
       }
@@ -91,7 +93,7 @@ export default function RepoDetailPage({
   if (loading) {
     return (
       <div className="text-center py-12 text-gray-500">
-        Loading repository...
+        {t("loading")}
       </div>
     );
   }
@@ -103,10 +105,10 @@ export default function RepoDetailPage({
           href="/scans"
           className="text-primary hover:underline text-sm"
         >
-          &larr; Back to scans
+          {t("backToScans")}
         </Link>
         <div className="text-center py-12 text-destructive">
-          {error || "Repository not found."}
+          {error || t("notFound")}
         </div>
       </div>
     );
@@ -120,10 +122,10 @@ export default function RepoDetailPage({
           href="/scans"
           className="text-primary hover:underline text-sm"
         >
-          &larr; Back to scans
+          {t("backToScans")}
         </Link>
         <div className="text-center py-12 text-gray-500">
-          No scans found for this repository.
+          {t("noScans")}
         </div>
       </div>
     );
@@ -144,7 +146,7 @@ export default function RepoDetailPage({
       {/* Header */}
       <div className="flex flex-wrap justify-between items-start gap-4">
         <div>
-          <h1 className="text-2xl font-bold mb-1">Repository History</h1>
+          <h1 className="text-2xl font-bold mb-1">{t("title")}</h1>
           <p className="text-gray-400 font-mono text-sm">{repoUrl}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -155,7 +157,7 @@ export default function RepoDetailPage({
             href="/scans"
             className="bg-primary/20 text-primary px-4 py-2 rounded text-sm font-medium hover:bg-primary/30 transition-colors"
           >
-            &larr; Back
+            {t("back")}
           </Link>
         </div>
       </div>
@@ -163,7 +165,7 @@ export default function RepoDetailPage({
       {/* Latest scan report (shared component) */}
       <div className="space-y-4">
         <div className="flex items-center gap-3">
-          <h2 className="text-xl font-bold">Latest Scan</h2>
+          <h2 className="text-xl font-bold">{t("latest")}</h2>
           <span className="text-gray-400 text-sm">
             {new Date(latestScan.created_at).toLocaleString()}
           </span>
@@ -178,7 +180,7 @@ export default function RepoDetailPage({
       {/* Scan timeline (all scans, newest first) */}
       <div className="space-y-4">
         <h2 className="text-xl font-bold border-b border-border pb-2">
-          Scan History ({scans.length})
+          {t("history", { count: scans.length })}
         </h2>
         <ScanTimeline scans={toTimelineScans(sortedScans)} />
       </div>

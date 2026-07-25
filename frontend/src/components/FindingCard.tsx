@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * Shared finding rendering — used by the scan detail report and the scan
  * diff comparison view so both display AuditFinding records with the same
@@ -5,6 +7,7 @@
  * end_line, suggested_fix, proof_of_concept, data_flow_trace).
  */
 
+import { useTranslations } from "next-intl";
 import type {
   AuditFinding,
   Severity,
@@ -84,6 +87,11 @@ export function FindingCard({
   f: AuditFinding;
   index: number;
 }) {
+  const t = useTranslations("FindingCard");
+  const tSeverity = useTranslations("Severity");
+  const tBlast = useTranslations("Blast");
+  const tOrigin = useTranslations("Origin");
+
   return (
     <div className="bg-card border border-border rounded-xl p-6 shadow-lg">
       <div className="flex flex-wrap justify-between items-start gap-3 mb-4">
@@ -95,20 +103,20 @@ export function FindingCard({
           <span
             className={`border px-2 py-1 rounded text-xs font-bold uppercase ${SEVERITY_STYLES[f.severity] || ""}`}
           >
-            {f.severity}
+            {tSeverity(f.severity)}
           </span>
           {f.blast_radius && (
             <span
               className={`border px-2 py-1 rounded text-xs font-bold uppercase ${BLAST_STYLES[f.blast_radius]}`}
             >
-              {f.blast_radius}
+              {tBlast(f.blast_radius)}
             </span>
           )}
           {f.origin && (
             <span
               className={`border px-2 py-1 rounded text-xs font-bold uppercase ${ORIGIN_STYLES[f.origin]}`}
             >
-              {f.origin}
+              {tOrigin(f.origin)}
             </span>
           )}
         </div>
@@ -118,7 +126,7 @@ export function FindingCard({
 
       <div className="bg-black/50 p-4 rounded-lg font-mono text-sm border border-border overflow-x-auto">
         <div className="text-gray-500 mb-2 border-b border-border/50 pb-2">
-          Target: {f.file_path} ({lineRange(f)})
+          {t("target", { path: f.file_path, range: lineRange(f) })}
         </div>
         <pre className="text-green-300 mt-2 whitespace-pre-wrap">
           <code>{f.suggested_fix}</code>
@@ -127,7 +135,7 @@ export function FindingCard({
 
       {f.data_flow_trace && (
         <div className="mt-4">
-          <h5 className="text-sm font-bold text-primary mb-1">Data Flow Trace</h5>
+          <h5 className="text-sm font-bold text-primary mb-1">{t("dataFlow")}</h5>
           <p className="text-sm text-gray-400 font-mono bg-black/30 p-3 rounded border border-border/50 whitespace-pre-wrap">
             {f.data_flow_trace}
           </p>
@@ -135,7 +143,7 @@ export function FindingCard({
       )}
 
       <div className="mt-4">
-        <h5 className="text-sm font-bold text-amber-400 mb-1">Proof of Concept</h5>
+        <h5 className="text-sm font-bold text-amber-400 mb-1">{t("proof")}</h5>
         <p className="text-sm text-gray-400">{f.proof_of_concept}</p>
       </div>
     </div>

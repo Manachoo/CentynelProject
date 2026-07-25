@@ -1,4 +1,10 @@
 import type { NextConfig } from "next";
+import createNextIntlPlugin from "next-intl/plugin";
+
+// next-intl loads the active message catalog (see `src/i18n/request.ts`) and
+// bakes it into both server and client bundles at build time. Single-locale
+// (Spanish) non-routing setup — no URL prefix, no middleware/proxy.
+const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
   // Proxy API requests through Next.js to reach the backend via Docker's
@@ -28,4 +34,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withNextIntl(nextConfig);

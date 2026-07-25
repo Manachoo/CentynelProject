@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   submitScan,
   matchConfigProfile,
@@ -11,6 +12,7 @@ import {
 function ScanForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const t = useTranslations("ScanForm");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [repoUrl, setRepoUrl] = useState(searchParams.get("repo_url") || "");
@@ -61,7 +63,7 @@ function ScanForm() {
       const result = await submitScan(payload);
       router.push(`/scans/${result.scan_id}`);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to start scan");
+      setError(err instanceof Error ? err.message : t("errors.scanStartFailed"));
     } finally {
       setLoading(false);
     }
@@ -70,8 +72,8 @@ function ScanForm() {
   return (
     <div className="max-w-2xl mx-auto mt-12">
       <div className="mb-8 text-center">
-        <h1 className="text-4xl font-bold tracking-tight mb-3 text-primary">Initialize Scan</h1>
-        <p className="text-gray-400">Deploy an ephemeral AI container to audit your codebase</p>
+        <h1 className="text-4xl font-bold tracking-tight mb-3 text-primary">{t("heading")}</h1>
+        <p className="text-gray-400">{t("subtitle")}</p>
       </div>
 
       <div className="bg-card border border-border rounded-xl p-8 shadow-2xl">
@@ -83,40 +85,41 @@ function ScanForm() {
           )}
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">Target Repository URL</label>
+            <label className="text-sm font-medium">{t("repoLabel")}</label>
             <input
               required
               name="repo_url"
               type="url"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
-              placeholder="https://github.com/user/repo"
+              placeholder={t("repoPlaceholder")}
               className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
 
           {/* Auto-matched config profile banner */}
           {profileLoading && (
-            <p className="text-xs text-gray-500 animate-pulse">Checking saved profiles…</p>
+            <p className="text-xs text-gray-500 animate-pulse">{t("checkingProfiles")}</p>
           )}
           {matchedProfile && !profileLoading && (
             <div className="p-4 bg-primary/10 border border-primary/20 rounded-lg flex justify-between items-center">
               <div>
                 <p className="text-sm text-primary font-semibold">
-                  Profile matched: {matchedProfile.name}
+                  {t("profileMatched", { name: matchedProfile.name })}
                 </p>
                 <p className="text-xs text-gray-400 mt-1">
-                  Provider: {matchedProfile.provider} · Model: {matchedProfile.model || "default"} ·
-                  Graphify: {matchedProfile.use_graphify ? "on" : "off"}
+                  {t("profileProvider", { provider: matchedProfile.provider ?? "" })} ·{" "}
+                  {t("profileModel", { model: matchedProfile.model || t("defaultModel") })} ·{" "}
+                  {t("profileGraphify", { state: matchedProfile.use_graphify ? t("on") : t("off") })}
                 </p>
               </div>
-              <span className="text-xs text-gray-500">Values below are defaults; profile overrides on submit.</span>
+              <span className="text-xs text-gray-500">{t("profileDefaultsHint")}</span>
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Provider</label>
+              <label className="text-sm font-medium">{t("providerLabel")}</label>
               <select
                 name="provider"
                 className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
@@ -129,25 +132,25 @@ function ScanForm() {
               </select>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Model (Optional)</label>
+              <label className="text-sm font-medium">{t("modelLabel")}</label>
               <input
                 name="model_name"
                 type="text"
-                placeholder="e.g. anthropic/claude-3.5-sonnet"
+                placeholder={t("modelPlaceholder")}
                 className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">LLM API Key (Optional)</label>
+            <label className="text-sm font-medium">{t("apiKeyLabel")}</label>
             <input
               name="api_key"
               type="password"
-              placeholder="Uses server default if empty"
+              placeholder={t("apiKeyPlaceholder")}
               className="w-full bg-input border border-border rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary font-mono text-sm"
             />
-            <p className="text-xs text-gray-500">Passed directly to the ephemeral container; never stored. Falls back to server env when blank.</p>
+            <p className="text-xs text-gray-500">{t("apiKeyHint")}</p>
           </div>
 
           <label className="flex items-center gap-3 cursor-pointer select-none">
@@ -158,7 +161,7 @@ function ScanForm() {
               className="w-4 h-4 rounded border-border"
             />
             <span className="text-sm font-medium">
-              Enable Graphify code-graph indexing
+              {t("graphifyLabel")}
             </span>
           </label>
 
@@ -168,7 +171,7 @@ function ScanForm() {
               type="submit"
               className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 rounded-md transition-colors disabled:opacity-50"
             >
-              {loading ? "Deploying Container..." : "Start Security Audit"}
+              {loading ? t("submitting") : t("submit")}
             </button>
           </div>
         </form>
@@ -178,10 +181,9 @@ function ScanForm() {
 }
 
 export default function Home() {
+  const t = useTranslations("ScanForm");
   return (
-    <Suspense
-      fallback={<div className="text-center py-12 text-gray-500">Loading…</div>}
-    >
+    <Suspense fallback={<div className="text-center py-12 text-gray-500">{t("loading")}</div>}>
       <ScanForm />
     </Suspense>
   );

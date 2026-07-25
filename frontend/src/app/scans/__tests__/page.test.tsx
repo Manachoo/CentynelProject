@@ -44,14 +44,14 @@ describe("ScansList page", () => {
     // Never-resolving promise keeps loading true.
     listReposMock.mockReturnValue(new Promise<never>(() => {}));
     render(<ScansList />);
-    expect(screen.getByText("Loading scans...")).toBeInTheDocument();
+    expect(screen.getByText("ScansList.loading")).toBeInTheDocument();
   });
 
   it("renders EmptyHistory when no repos exist", async () => {
     listReposMock.mockResolvedValue([]);
     render(<ScansList />);
     await waitFor(() => {
-      expect(screen.getByText(/no audit history yet/i)).toBeInTheDocument();
+      expect(screen.getByText("EmptyHistory.title")).toBeInTheDocument();
     });
   });
 
@@ -60,7 +60,7 @@ describe("ScansList page", () => {
     render(<ScansList />);
     await waitFor(() => {
       expect(screen.getByText("user/repo1")).toBeInTheDocument();
-      expect(screen.getByText(/3 scans/i)).toBeInTheDocument();
+      expect(screen.getByText("RepoCard.scans")).toBeInTheDocument();
       expect(screen.getByText("gpt-4o")).toBeInTheDocument();
     });
   });
@@ -69,8 +69,8 @@ describe("ScansList page", () => {
     listReposMock.mockResolvedValue([]);
     render(<ScansList />);
     await waitFor(() => {
-      expect(screen.getByText("Audit History")).toBeInTheDocument();
+      expect(screen.getByText("ScansList.title")).toBeInTheDocument();
     });
-    expect(screen.getByText("New Scan")).toBeInTheDocument();
+    expect(screen.getByText("ScansList.newScan")).toBeInTheDocument();
   });
 });

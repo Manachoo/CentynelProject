@@ -90,13 +90,13 @@ describe("RepoDetailPage", () => {
     // Never-resolving fetch keeps loading=true.
     listScansByRepoMock.mockReturnValue(new Promise<never>(() => {}));
     await renderPage(toBase64Url("https://github.com/user/repo"));
-    expect(screen.getByText("Loading repository...")).toBeInTheDocument();
+    expect(screen.getByText("RepoDetail.loading")).toBeInTheDocument();
   });
 
   it("shows error for an empty slug", async () => {
     await renderPage("");
     expect(
-      screen.getByText(/invalid repository identifier/i),
+      screen.getByText("RepoDetail.invalidSlug"),
     ).toBeInTheDocument();
     expect(slugToRepoUrlMock).not.toHaveBeenCalled();
   });
@@ -104,7 +104,7 @@ describe("RepoDetailPage", () => {
   it("shows error for a whitespace-only slug", async () => {
     await renderPage("   ");
     expect(
-      screen.getByText(/invalid repository identifier/i),
+      screen.getByText("RepoDetail.invalidSlug"),
     ).toBeInTheDocument();
     expect(slugToRepoUrlMock).not.toHaveBeenCalled();
   });
@@ -115,7 +115,7 @@ describe("RepoDetailPage", () => {
     });
     await renderPage("!!!");
     expect(
-      screen.getByText(/invalid repository identifier/i),
+      screen.getByText("RepoDetail.invalidSlug"),
     ).toBeInTheDocument();
   });
 
@@ -123,7 +123,7 @@ describe("RepoDetailPage", () => {
     listScansByRepoMock.mockResolvedValue([]);
     await renderPage(toBase64Url("https://github.com/user/repo"));
     expect(
-      screen.getByText(/no scans found for this repository/i),
+      screen.getByText("RepoDetail.noScans"),
     ).toBeInTheDocument();
   });
 
@@ -131,12 +131,12 @@ describe("RepoDetailPage", () => {
     listScansByRepoMock.mockResolvedValue([mockScan]);
     await renderPage(toBase64Url("https://github.com/user/repo"));
     // Page header
-    expect(screen.getByText("Repository History")).toBeInTheDocument();
+    expect(screen.getByText("RepoDetail.title")).toBeInTheDocument();
     // Latest scan section label
-    expect(screen.getByText("Latest Scan")).toBeInTheDocument();
+    expect(screen.getByText("RepoDetail.latest")).toBeInTheDocument();
     // Scan timeline header
-    expect(screen.getByText(/Scan History \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText("RepoDetail.history")).toBeInTheDocument();
     // ReportBody renders summary cards
-    expect(screen.getByText("Total Findings")).toBeInTheDocument();
+    expect(screen.getByText("ReportBody.total")).toBeInTheDocument();
   });
 });

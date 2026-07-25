@@ -1,0 +1,226 @@
+{
+  "Metadata": {
+    "title": "Centynel | Forense de Seguridad con IA",
+    "description": "Panel DevSecOps para auditoría automatizada de código"
+  },
+  "Nav": {
+    "newScan": "Nuevo Escaneo",
+    "history": "Historial",
+    "configs": "Configuraciones",
+    "about": "Acerca de",
+    "version": "v test alucinacion v2"
+  },
+  "ScanForm": {
+    "heading": "Inicializar Escaneo",
+    "subtitle": "Desplegar un contenedor IA efímero para auditar tu código",
+    "loading": "Cargando…",
+    "repoLabel": "URL del Repositorio Destino",
+    "repoPlaceholder": "https://github.com/user/repo",
+    "checkingProfiles": "Verificando perfiles guardados…",
+    "profileMatched": "Perfil coincidente: {name}",
+    "profileProvider": "Proveedor: {provider}",
+    "profileModel": "Modelo: {model}",
+    "profileGraphify": "Graphify: {state}",
+    "defaultModel": "por defecto",
+    "on": "activado",
+    "off": "desactivado",
+    "profileDefaultsHint": "Los valores de abajo son por defecto; el perfil tiene prioridad al enviar.",
+    "providerLabel": "Proveedor",
+    "modelLabel": "Modelo (Opcional)",
+    "modelPlaceholder": "ej. anthropic/claude-3.5-sonnet",
+    "apiKeyLabel": "Clave API del LLM (Opcional)",
+    "apiKeyPlaceholder": "Usa el valor por defecto del servidor si está vacío",
+    "apiKeyHint": "Se envía directamente al contenedor efímero; nunca se almacena. Si está vacío, usa la variable de entorno del servidor.",
+    "graphifyLabel": "Activar indexación code-graph de Graphify",
+    "submit": "Iniciar Auditoría de Seguridad",
+    "submitting": "Desplegando contenedor…",
+    "errors": {
+      "scanStartFailed": "No se pudo iniciar el escaneo"
+    }
+  },
+  "ScansList": {
+    "title": "Historial de Auditorías",
+    "newScan": "Nuevo Escaneo",
+    "autoRefresh": "Actualizando cada {seconds}s mientras hay escaneos en curso…",
+    "loading": "Cargando escaneos…"
+  },
+  "ReportView": {
+    "title": "Informe de Auditoría",
+    "back": "← Volver",
+    "loading": "Cargando informe…",
+    "notFound": "Informe no encontrado"
+  },
+  "ReportBody": {
+    "total": "Hallazgos Totales",
+    "critical": "Crítico",
+    "warning": "Advertencia",
+    "suggestion": "Sugerencia",
+    "sastSources": "Fuentes SAST",
+    "detailsHeading": "Detalle de Hallazgos ({count})",
+    "empty": "No se detectaron vulnerabilidades. 🎉",
+    "findingsNoun": "{count, plural, one {hallazgo} other {hallazgos}}",
+    "category": {
+      "Injection": "Inyección",
+      "Broken Access Control": "Control de Acceso Roto",
+      "Cryptographic Failure": "Falla Criptográfica",
+      "Data Leak": "Fuga de Datos",
+      "Race Condition": "Condición de Carrera",
+      "Trust Boundary": "Límite de Confianza",
+      "Dependency Vulnerability": "Vulnerabilidad de Dependencia"
+    }
+  },
+  "FindingCard": {
+    "target": "Objetivo: {path} ({range})",
+    "dataFlow": "Trazado de Flujo de Datos",
+    "proof": "Prueba de Concepto"
+  },
+  "Severity": {
+    "Critical": "Crítico",
+    "Warning": "Advertencia",
+    "Suggestion": "Sugerencia"
+  },
+  "Blast": {
+    "Systemic": "Sistémico",
+    "Modular": "Modular",
+    "Isolated": "Aislado"
+  },
+  "Origin": {
+    "semgrep": "Semgrep",
+    "gitleaks": "Gitleaks",
+    "trivy": "Trivy"
+  },
+  "RepoCard": {
+    "scans": "{count, plural, one {# escaneo} other {# escaneos}}"
+  },
+  "SeverityBar": {
+    "criticalShort": "C"
+  },
+  "StatusBadge": {
+    "label": {
+      "pending": "PENDIENTE",
+      "running": "EN CURSO",
+      "completed": "COMPLETADO",
+      "failed": "FALLIDO"
+    }
+  },
+  "Downloads": {
+    "json": "Descargar JSON",
+    "markdown": "Descargar MD",
+    "pdf": "Descargar PDF"
+  },
+  "EmptyHistory": {
+    "title": "Aún no hay historial de auditorías",
+    "description": "Ejecutá tu primera auditoría de seguridad para ver aquí los hallazgos, el desglose por severidad y los informes descargables.",
+    "cta": "Iniciá tu primera auditoría"
+  },
+  "ScanTimeline": {
+    "empty": "No hay escaneos previos para este repositorio."
+  },
+  "ConfigsList": {
+    "title": "Perfiles de Configuración",
+    "newProfile": "Nuevo Perfil",
+    "intro": "Configuraciones de escaneo guardadas por repositorio. Un perfil coincidente aplica automáticamente su proveedor, modelo y Graphify cuando auditás la misma URL de repo.",
+    "on": "activado",
+    "off": "desactivado",
+    "empty": "Aún no hay perfiles de configuración.",
+    "emptyCta": "Creá tu primer perfil →",
+    "edit": "Editar",
+    "delete": "Eliminar",
+    "deleting": "Eliminando…",
+    "loading": "Cargando perfiles…",
+    "deleteConfirm": "¿Eliminar el perfil \"{name}\"? Esta acción no se puede deshacer.",
+    "table": {
+      "name": "Nombre",
+      "repository": "Repositorio",
+      "providerModel": "Proveedor / Modelo",
+      "graphify": "Graphify",
+      "actions": "Acciones"
+    },
+    "errors": {
+      "loadFailed": "No se pudieron cargar los perfiles",
+      "deleteFailed": "No se pudo eliminar el perfil"
+    }
+  },
+  "ConfigNew": {
+    "title": "Nuevo Perfil de Configuración",
+    "back": "← Volver a perfiles",
+    "primaryLabel": "Guardar Perfil",
+    "secondaryLabel": "Guardar y Usar",
+    "secondaryHint": "Guarda este perfil y luego abre el formulario de escaneo con la URL del repo ya completada.",
+    "errors": {
+      "saveFailed": "No se pudo guardar el perfil"
+    }
+  },
+  "ConfigEdit": {
+    "title": "Editar Perfil de Configuración",
+    "back": "← Volver a perfiles",
+    "primaryLabel": "Guardar Cambios",
+    "deleteLabel": "Eliminar Perfil",
+    "deleting": "Eliminando…",
+    "loading": "Cargando perfil…",
+    "notFound": "Perfil no encontrado",
+    "deleteConfirm": "¿Eliminar el perfil \"{name}\"? Esta acción no se puede deshacer.",
+    "errors": {
+      "loadFailed": "No se pudo cargar el perfil",
+      "saveFailed": "No se pudo guardar el perfil",
+      "deleteFailed": "No se pudo eliminar el perfil"
+    }
+  },
+  "ConfigForm": {
+    "nameLabel": "Nombre del Perfil",
+    "namePlaceholder": "ej. Backend de producción",
+    "repoLabel": "URL del Repositorio",
+    "repoPlaceholder": "https://github.com/user/repo",
+    "repoHint": "Los escaneos enviados para esta URL exacta coinciden automáticamente con este perfil.",
+    "providerLabel": "Proveedor",
+    "modelLabel": "Modelo (Opcional)",
+    "modelPlaceholder": "ej. anthropic/claude-3.5-sonnet",
+    "apiKeyLabel": "Clave API (Opcional)",
+    "apiKeyPlaceholder": "Se almacena en el perfil; tiene prioridad sobre el valor del servidor",
+    "graphifyLabel": "Activar indexación code-graph de Graphify",
+    "saving": "Guardando…"
+  },
+  "RepoDetail": {
+    "title": "Historial del Repositorio",
+    "latest": "Último Escaneo",
+    "history": "Historial de Escaneos ({count})",
+    "loading": "Cargando repositorio…",
+    "invalidSlug": "Identificador de repositorio inválido. Volvé a la página de escaneos y seleccioná un repositorio.",
+    "loadFailed": "No se pudieron cargar los escaneos de este repositorio.",
+    "notFound": "Repositorio no encontrado.",
+    "noScans": "No se encontraron escaneos para este repositorio.",
+    "back": "← Volver",
+    "backToScans": "← Volver a escaneos"
+  },
+  "DiffPage": {
+    "title": "Diferencia de Escaneos",
+    "comparing": "Comparando escaneo {newer} (más reciente) vs {baseline} (base)",
+    "back": "← Volver al escaneo",
+    "missingCompare": "Falta el parámetro ?compare= con el id del escaneo en la URL.",
+    "repoMismatch": "⚠️ Los dos escaneos apuntan a repositorios distintos. La diferencia se basa en huellas y puede no ser significativa entre repos.",
+    "noData": "No hay datos de huellas para comparar. Ambos escaneos pueden ser anteriores al almacenamiento de huellas, o no comparten hallazgos.",
+    "loading": "Cargando diferencia…",
+    "stat": {
+      "new": "Nuevos",
+      "resolved": "Resueltos",
+      "persisted": "Persistentes"
+    },
+    "section": {
+      "new": {
+        "title": "Hallazgos nuevos",
+        "empty": "Sin hallazgos nuevos — nada introducido desde la base."
+      },
+      "resolved": {
+        "title": "Hallazgos resueltos",
+        "empty": "Sin hallazgos resueltos — nada desapareció desde la base."
+      },
+      "persisted": {
+        "title": "Hallazgos persistentes",
+        "empty": "Sin hallazgos persistentes — no hay hallazgos que compartan huellas entre ambos escaneos."
+      }
+    },
+    "errors": {
+      "loadFailed": "No se pudo cargar la diferencia de escaneos"
+    }
+  }
+}

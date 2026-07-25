@@ -10,6 +10,7 @@
  */
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { SeverityBar, type SeverityCounts } from "@/components/SeverityBar";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DownloadButtons } from "@/components/DownloadButtons";
@@ -25,12 +26,11 @@ export interface TimelineScan {
 
 export function ScanTimeline({ scans }: { scans: TimelineScan[] }) {
   const router = useRouter();
+  const t = useTranslations("ScanTimeline");
 
   if (scans.length === 0) {
     return (
-      <p className="text-gray-500 py-8">
-        No previous scans for this repository.
-      </p>
+      <p className="text-gray-500 py-8">{t("empty")}</p>
     );
   }
 

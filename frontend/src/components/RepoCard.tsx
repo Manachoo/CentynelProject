@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * Repo summary card — a responsive grid item showing aggregated scan data for
  * a single repository. Renders repo name, last scan date, total findings
@@ -8,6 +10,7 @@
 
 import { SeverityBar, type SeverityCounts } from "@/components/SeverityBar";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useTranslations } from "next-intl";
 import type { ScanStatus } from "@/lib/api";
 
 export interface RepoCardProps {
@@ -32,6 +35,7 @@ export function RepoCard({
   status,
   onClick,
 }: RepoCardProps) {
+  const t = useTranslations("RepoCard");
   return (
     <button
       type="button"
@@ -53,7 +57,7 @@ export function RepoCard({
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center bg-black/30 border border-border px-2 py-1 rounded text-xs font-medium">
-          {scanCount} scan{scanCount !== 1 ? "s" : ""}
+          {t("scans", { count: scanCount })}
         </span>
         {modelsUsed.map((model) => (
           <span

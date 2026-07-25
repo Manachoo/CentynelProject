@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * Shared severity bar — a horizontal stacked indicator showing the relative
  * proportion of critical (red), warning (amber), and suggestion (blue)
@@ -9,6 +11,8 @@
  * component takes raw counts so callers can feed aggregated repo summaries,
  * individual scan summaries, or computed values without re-shaping.
  */
+
+import { useTranslations } from "next-intl";
 
 export interface SeverityCounts {
   critical: number;
@@ -23,6 +27,7 @@ export function SeverityBar({
   counts: SeverityCounts;
   total?: number;
 }) {
+  const t = useTranslations("SeverityBar");
   const critical = counts.critical || 0;
   const warning = counts.warning || 0;
   const suggestion = counts.suggestion || 0;
@@ -57,7 +62,10 @@ export function SeverityBar({
       </div>
       <span className="font-bold text-sm">{label}</span>
       {critical > 0 && (
-        <span className="text-xs text-destructive">{critical}C</span>
+        <span className="text-xs text-destructive">
+          {critical}
+          {t("criticalShort")}
+        </span>
       )}
     </div>
   );

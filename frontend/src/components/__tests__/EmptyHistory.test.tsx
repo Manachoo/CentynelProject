@@ -6,13 +6,13 @@ describe("EmptyHistory", () => {
   it("renders an onboarding heading", () => {
     render(<EmptyHistory />);
     expect(
-      screen.getByText(/no audit history/i),
+      screen.getByText("EmptyHistory.title"),
     ).toBeInTheDocument();
   });
 
   it("renders a call-to-action link to the scan form", () => {
     render(<EmptyHistory />);
-    const link = screen.getByRole("link", { name: /start your first audit/i });
+    const link = screen.getByRole("link", { name: "EmptyHistory.cta" });
     expect(link).toHaveAttribute("href", "/");
   });
 });
