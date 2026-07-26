@@ -26,7 +26,7 @@ from ia_forense.agents.specialists.guardian import run_guardian
 from ia_forense.agents.specialists.hunter import run_hunter
 from ia_forense.agents.specialists.inquisitor import run_inquisitor
 from ia_forense.agents.sast_summarizer.runner import run_sast_summarizer
-from ia_forense.agents.synthesizer.report import generate_report
+from ia_forense.agents.synthesizer.report import dedupe_findings, generate_report
 from ia_forense.agents.orchestrator.threat_model import (
     format_threat_model,
     run_threat_modeling,
@@ -494,7 +494,8 @@ def _synthesize_node(
             generator for the summary line.
 
     Returns:
-        Dict with ``report`` key containing the Markdown report.
+        Dict with ``report`` (Markdown) and ``final_findings`` (the canonical
+        deduplicated list consumed by every downstream renderer).
     """
 
 
@@ -510,15 +511,30 @@ def _synthesize_node(
     if sast_summary is None:
         sast_summary = state.get("sast_summary")
 
-    report = generate_report(
+    # Build the canonical deduplicated findings list ONCE. This list is both
+    # the ``final_findings`` returned to the graph (which ``run_audit``
+    # promotes to ``result["findings"]`` so every downstream renderer — CLI
+    # JSON, web UI, API JSON/MD/PDF — consumes the same list) and the input to
+    # the report, guaranteeing all formats display the same count (REQ-C1).
+    deduped = dedupe_findings(
         findings,
         llm=llm,
+        usage_handler=usage_handler,
+    )
+
+    # Render the canonical list verbatim (dedup=False) so the report count
+    # cannot diverge from ``final_findings``. ``llm=None`` (and the omitted
+    # ``usage_handler``) is kept as defense-in-depth: even if ``dedup`` were
+    # re-enabled, no redundant LLM merge pass would run here.
+    report = generate_report(
+        deduped,
+        llm=None,
+        dedup=False,
         degraded=state.get("degraded", False),
         degraded_reason=state.get("degraded_reason"),
-        usage_handler=usage_handler,
         sast_summary=sast_summary,
     )
-    return {"report": report, "final_findings": findings}
+    return {"report": report, "final_findings": deduped}
 
 
 def build_orchestrator_graph(

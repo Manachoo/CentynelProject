@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
@@ -262,6 +263,107 @@ def deduplicate_semantic(
     return result
 
 
+# ---------------------------------------------------------------------------
+# Dedup mode resolution (IA_FORENSE_DEDUP_MODE) and single-source dedupe entry
+# ---------------------------------------------------------------------------
+
+_DEDUP_MODE_AUTO = "auto"
+_DEDUP_MODE_SEMANTIC = "semantic"
+_DEDUP_MODE_DETERMINISTIC = "deterministic"
+_VALID_DEDUP_MODES = frozenset(
+    {_DEDUP_MODE_AUTO, _DEDUP_MODE_SEMANTIC, _DEDUP_MODE_DETERMINISTIC}
+)
+
+
+def _resolve_dedup_mode(dedup_mode: str) -> str:
+    """Resolve the effective dedup mode, honoring the ``IA_FORENSE_DEDUP_MODE`` env.
+
+    *dedup_mode* is the caller-supplied hint. When it is ``"auto"`` (the
+    default), the ``IA_FORENSE_DEDUP_MODE`` environment variable is consulted:
+    a valid value (``auto|semantic|deterministic``) overrides the hint, while
+    an unset or invalid value leaves the mode as ``"auto"``. An explicit,
+    non-``auto`` *dedup_mode* always wins over the environment variable.
+
+    Args:
+        dedup_mode: Caller-supplied mode hint (``"auto"`` by default).
+
+    Returns:
+        One of ``"auto"``, ``"semantic"``, or ``"deterministic"``.
+    """
+    mode = (dedup_mode or _DEDUP_MODE_AUTO).strip().lower()
+    if mode not in _VALID_DEDUP_MODES:
+        logger.warning(
+            "Invalid dedup_mode=%r; falling back to %r",
+            dedup_mode,
+            _DEDUP_MODE_AUTO,
+        )
+        mode = _DEDUP_MODE_AUTO
+
+    if mode == _DEDUP_MODE_AUTO:
+        env_raw = os.environ.get("IA_FORENSE_DEDUP_MODE", _DEDUP_MODE_AUTO)
+        env_norm = env_raw.strip().lower()
+        if env_norm in _VALID_DEDUP_MODES and env_norm != _DEDUP_MODE_AUTO:
+            mode = env_norm
+        elif env_norm and env_norm not in _VALID_DEDUP_MODES:
+            logger.warning(
+                "Invalid IA_FORENSE_DEDUP_MODE=%r; falling back to %r",
+                env_raw,
+                _DEDUP_MODE_AUTO,
+            )
+    return mode
+
+
+def dedupe_findings(
+    findings: List[AuditFinding],
+    *,
+    llm: Optional[BaseChatModel] = None,
+    usage_handler: Optional[Any] = None,
+    dedup_mode: str = _DEDUP_MODE_AUTO,
+) -> List[AuditFinding]:
+    """Single source of truth for finding deduplication.
+
+    Honors the ``IA_FORENSE_DEDUP_MODE`` environment variable
+    (``auto|semantic|deterministic``) when *dedup_mode* is ``"auto"`` (the
+    default). Effective resolution:
+
+    - ``auto`` (default / unset) → ``semantic`` when *llm* is supplied,
+      otherwise ``deterministic``.
+    - ``semantic`` → semantic dedup via :func:`deduplicate_semantic`; falls
+      back to :func:`deduplicate` when *llm* is ``None`` (semantic dedup
+      requires an LLM).
+    - ``deterministic`` → :func:`deduplicate` regardless of *llm* (the LLM is
+      ignored, mirroring the legacy pre-semantic behavior).
+
+    This function never mutates *findings*; it returns a new post-dedup list.
+
+    Args:
+        findings: Raw findings from all specialist agents (post-validation).
+        llm: Optional chat model for semantic deduplication.
+        usage_handler: Optional callback handler forwarded to semantic merge
+            LLM calls to capture token usage. When ``None`` (default) no
+            callbacks are attached.
+        dedup_mode: Mode hint (``"auto"`` by default); see resolution rules.
+
+    Returns:
+        The deduplicated findings list.
+    """
+    if not findings:
+        return []
+
+    mode = _resolve_dedup_mode(dedup_mode)
+
+    if mode == _DEDUP_MODE_AUTO:
+        mode = _DEDUP_MODE_SEMANTIC if llm is not None else _DEDUP_MODE_DETERMINISTIC
+
+    if mode == _DEDUP_MODE_SEMANTIC:
+        if llm is None:
+            # ``semantic`` requested but no LLM available → deterministic.
+            return deduplicate(findings)
+        return deduplicate_semantic(findings, llm, usage_handler=usage_handler)
+
+    return deduplicate(findings)
+
+
 def generate_report(
     findings: List[AuditFinding],
     *,
@@ -270,37 +372,63 @@ def generate_report(
     degraded_reason: Optional[str] = None,
     usage_handler: Optional[Any] = None,
     sast_summary: Optional[Dict[str, int]] = None,
+    dedup: bool = True,
 ) -> str:
-    """Generate a Markdown security audit report from raw findings.
+    """Generate a Markdown security audit report from findings.
 
     The report:
-    1. Deduplicates findings (semantic if *llm* provided, deterministic otherwise).
+    1. Deduplicates findings via the single-source :func:`dedupe_findings`
+       (semantic if *llm* is provided or ``IA_FORENSE_DEDUP_MODE=semantic``,
+       deterministic otherwise) — unless *dedup* is ``False``, in which case
+       the input list is rendered verbatim (used by ``_synthesize_node`` so
+       the report count matches the canonical ``final_findings`` exactly;
+       REQ-C1).
     2. Sorts by blast_radius descending.
     3. Formats each finding with data flow trace, PoC, and remediation.
     4. Appends a degradation notice when ``degraded`` is True.
 
     Args:
-        findings: Raw findings from all specialist agents.
+        findings: Findings to render. When *dedup* is ``True`` (default) these
+            are treated as raw findings and deduplicated internally. When
+            *dedup* is ``False`` they are treated as the canonical deduped
+            list and rendered as-is.
         llm: Optional chat model for semantic deduplication. When ``None``,
-            the original deterministic ``deduplicate()`` is used (backward compat).
+            deterministic ``deduplicate()`` is used (backward compat). Ignored
+            when *dedup* is ``False``.
         degraded: When True, appends a degradation notice to the report.
         degraded_reason: Optional reason for degradation (included in notice).
         usage_handler: Optional callback handler forwarded to the semantic
             dedup LLM merge calls to capture token usage. When ``None``
-            (default) no callbacks are attached.
+            (default) no callbacks are attached. Ignored when *dedup* is
+            ``False``.
         sast_summary: Optional SAST evaluation counts dict with keys
             ``evaluated``, ``confirmed``, ``false_positives``, ``intentional``.
             When provided, a summary line is rendered in the report header.
+        dedup: When ``True`` (default) findings are deduplicated through
+            :func:`dedupe_findings` before rendering. When ``False``, the
+            input list is rendered as-is — used by the orchestrator to render
+            an already-deduplicated canonical list without a second dedup pass
+            (otherwise deterministic re-dedup could collapse legitimately
+            distinct findings sharing ``(file_path, category)`` + overlapping
+            lines that a prior semantic dedup intentionally kept separate).
 
     Returns:
         Markdown-formatted audit report string.
     """
     raw_count = len(findings)
 
-    if llm is not None:
-        deduped = deduplicate_semantic(findings, llm, usage_handler=usage_handler)
+    if dedup:
+        deduped = dedupe_findings(
+            findings,
+            llm=llm,
+            usage_handler=usage_handler,
+        )
     else:
-        deduped = deduplicate(findings)
+        # Caller has already produced the canonical deduped list; render it
+        # verbatim so the report count cannot diverge from the canonical
+        # ``final_findings`` (REQ-C1). ``llm``/``usage_handler`` are ignored
+        # here to avoid a redundant LLM merge pass.
+        deduped = list(findings)
 
     sorted_findings = sort_by_blast_radius(deduped)
 

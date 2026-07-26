@@ -22,6 +22,7 @@ from ia_forense.agents.synthesizer.report import (
     _truncate_field,
     deduplicate,
     deduplicate_semantic,
+    dedupe_findings,
     generate_report,
 )
 from ia_forense.models.schema import AuditFinding, FindingsList
@@ -652,3 +653,139 @@ class TestSASTSummaryLine:
         report = generate_report([finding])
         assert "hallazgos SAST" not in report
         assert "SAST evaluation" not in report
+
+
+# ===========================================================================
+# Phase 1 — Finding Output Unification: dedupe_findings single-source dedup
+# ===========================================================================
+
+class TestDedupeFindingsModeSwitch:
+    """dedupe_findings honors IA_FORENSE_DEDUP_MODE (auto|semantic|deterministic)."""
+
+    def test_auto_with_llm_uses_semantic(self, monkeypatch):
+        """auto + llm → semantic path (structured output invoked)."""
+        monkeypatch.delenv("IA_FORENSE_DEDUP_MODE", raising=False)
+        findings = [
+            _make_finding(issue_title="Issue A"),
+            _make_finding(issue_title="Issue B", start_line=30, end_line=40),
+        ]
+        llm = _make_stub_llm(FindingsList(findings=findings))
+
+        result = dedupe_findings(findings, llm=llm)
+
+        # Semantic path taken: structured output invoked and result surfaced.
+        llm.with_structured_output.assert_called()
+        assert result == findings
+
+    def test_auto_without_llm_uses_deterministic(self, monkeypatch):
+        """auto + no llm → deterministic deduplicate() path."""
+        monkeypatch.delenv("IA_FORENSE_DEDUP_MODE", raising=False)
+        f1 = _make_finding(issue_title="Issue A", start_line=10, end_line=20, blast_radius="Systemic")
+        f2 = _make_finding(issue_title="Issue A dup", start_line=10, end_line=20, blast_radius="Modular")
+        # Two overlapping-line duplicates → deterministic keeps 1 (highest blast).
+
+        result = dedupe_findings([f1, f2], llm=None)
+
+        assert len(result) == 1
+        assert result[0].blast_radius == "Systemic"
+
+    def test_env_deterministic_forces_deterministic_even_with_llm(self, monkeypatch):
+        """IA_FORENSE_DEDUP_MODE=deterministic overrides llm → deterministic path."""
+        monkeypatch.setenv("IA_FORENSE_DEDUP_MODE", "deterministic")
+        f1 = _make_finding(issue_title="Issue A", start_line=10, end_line=20, blast_radius="Systemic")
+        f2 = _make_finding(issue_title="Issue A dup", start_line=10, end_line=20, blast_radius="Modular")
+        llm = _make_stub_llm(FindingsList(findings=[]))
+
+        result = dedupe_findings([f1, f2], llm=llm)
+
+        # Deterministic forced: keeps 1 (highest blast), LLM never invoked.
+        assert len(result) == 1
+        assert result[0].blast_radius == "Systemic"
+        llm.with_structured_output.assert_not_called()
+
+    def test_env_semantic_without_llm_falls_back_to_deterministic(self, monkeypatch):
+        """IA_FORENSE_DEDUP_MODE=semantic with no llm → deterministic fallback."""
+        monkeypatch.setenv("IA_FORENSE_DEDUP_MODE", "semantic")
+        f1 = _make_finding(issue_title="Issue A", start_line=10, end_line=20, blast_radius="Systemic")
+        f2 = _make_finding(issue_title="Issue A dup", start_line=10, end_line=20, blast_radius="Modular")
+
+        result = dedupe_findings([f1, f2], llm=None)
+
+        assert len(result) == 1
+        assert result[0].blast_radius == "Systemic"
+
+    def test_env_invalid_value_falls_back_to_auto(self, monkeypatch):
+        """Invalid IA_FORENSE_DEDUP_MODE → falls back to auto (llm → semantic)."""
+        monkeypatch.setenv("IA_FORENSE_DEDUP_MODE", "bogus")
+        findings = [_make_finding(issue_title="Issue A")]
+        llm = _make_stub_llm(FindingsList(findings=findings))
+
+        result = dedupe_findings(findings, llm=llm)
+
+        # auto + llm → semantic, but singleton passes through (no LLM call).
+        llm.with_structured_output.assert_not_called()
+        assert len(result) == 1
+
+    def test_empty_input_returns_empty(self):
+        """dedupe_findings([]) is a no-op returning [] regardless of mode."""
+        assert dedupe_findings([], llm=None) == []
+        assert dedupe_findings([]) == []
+
+    def test_does_not_mutate_input(self):
+        """dedupe_findings returns a new list and never mutates the input list."""
+        f1 = _make_finding(issue_title="Issue A")
+        f2 = _make_finding(issue_title="Issue B", start_line=30, end_line=40)
+        src = [f1, f2]
+
+        result = dedupe_findings(src, llm=None)
+
+        assert result is not src
+        assert src == [f1, f2]  # input list unchanged
+
+
+class TestGenerateReportDedupFlag:
+    """generate_report(dedup=False) renders the canonical list verbatim (REQ-C1)."""
+
+    def test_dedup_false_renders_input_verbatim(self):
+        """dedup=False skips internal dedup — overlapping dup pair both render."""
+        f1 = _make_finding(issue_title="Issue Alpha", start_line=10, end_line=20, blast_radius="Systemic")
+        f2 = _make_finding(issue_title="Issue Bravo", start_line=12, end_line=22, blast_radius="Modular")
+        # Same (file_path, category) + overlapping lines → deterministic dedup
+        # would collapse to 1. dedup=False renders BOTH, proving the report
+        # count tracks the canonical list rather than re-deduping it.
+        report = generate_report([f1, f2], dedup=False)
+
+        assert "**Total findings**: 2" in report
+        assert "Issue Alpha" in report
+        assert "Issue Bravo" in report
+
+    def test_dedup_false_no_after_dedup_notice(self):
+        """dedup=False shows total count without 'after deduplication from N raw'."""
+        f1 = _make_finding(issue_title="Issue Alpha")
+        f2 = _make_finding(issue_title="Issue Bravo", start_line=30, end_line=40)
+
+        report = generate_report([f1, f2], dedup=False)
+
+        assert "after deduplication" not in report
+        assert "**Total findings**: 2" in report
+
+    def test_dedup_true_default_deduplicates(self):
+        """dedup=True (default) still deduplicates internally — backward compat."""
+        f1 = _make_finding(issue_title="Issue Alpha", start_line=10, end_line=20, blast_radius="Systemic")
+        f2 = _make_finding(issue_title="Issue Alpha dup", start_line=10, end_line=20, blast_radius="Modular")
+
+        report = generate_report([f1, f2])  # default dedup=True
+
+        assert "**Total findings**: 1" in report
+        assert "after deduplication from 2 raw" in report
+
+    def test_dedup_false_with_llm_does_not_call_llm(self):
+        """dedup=False never triggers a semantic LLM merge pass (defense-in-depth)."""
+        f1 = _make_finding(issue_title="Issue Alpha")
+        f2 = _make_finding(issue_title="Issue Bravo", start_line=30, end_line=40)
+        llm = _make_stub_llm(FindingsList(findings=[f1, f2]))
+
+        report = generate_report([f1, f2], llm=llm, dedup=False)
+
+        llm.with_structured_output.assert_not_called()
+        assert "**Total findings**: 2" in report

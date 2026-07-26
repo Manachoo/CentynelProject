@@ -4,7 +4,7 @@ Tests the LangGraph StateGraph fan-out/fan-in topology, state management,
 and end-to-end audit pipeline execution with mocked specialist agents.
 """
 
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, ANY
 
 import pytest
 from langchain_core.language_models import BaseChatModel
@@ -349,18 +349,23 @@ class TestOrchestratorEndToEnd:
 
         run_audit(mock_llm, sample_heatmap, sample_code_context)
 
-        # Verify all specialists were called with threat_model kwarg
+        # Verify all specialists were called with threat_model kwarg. The
+        # diagnostics_collector kwarg is now threaded additively (SDD
+        # llm-finding-gap); ANY keeps this assertion provider-agnostic.
         mock_guardian.assert_called_once_with(
             mock_llm, sample_heatmap, sample_code_context,
             valid_files=[], threat_model={}, graphify_report=None,
+            diagnostics_collector=ANY,
         )
         mock_hunter.assert_called_once_with(
             mock_llm, sample_heatmap, sample_code_context,
             valid_files=[], threat_model={},
+            diagnostics_collector=ANY,
         )
         mock_inquisitor.assert_called_once_with(
             mock_llm, sample_heatmap, sample_code_context,
             valid_files=[], threat_model={},
+            diagnostics_collector=ANY,
         )
 
     @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
@@ -388,8 +393,15 @@ class TestOrchestratorEndToEnd:
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
         report = result["report"]
 
-        # Report should mention deduplication
-        assert "after deduplication from 3 raw" in report
+        # The canonical deduped list (final_findings) is promoted to run_audit's
+        # `findings` (graph.py). All three specialists returned the same finding,
+        # so dedup collapses 3 raw → 1 canonical; the report renders that single
+        # finding and no longer prints "from N raw" because it consumes the
+        # already-deduped canonical list (REQ-C1).
+        assert len(result["findings"]) == 1
+        assert "**Total findings**: 1" in report
+        assert "after deduplication" not in report
+        assert "SQL Injection" in report
 
     @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
@@ -445,9 +457,11 @@ class TestOrchestratorEndToEnd:
 
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
 
-        # findings should have 3 entries (one from each specialist)
+        # run_audit promotes the canonical deduped final_findings to
+        # `findings`. SQLi was duplicated across two specialists, so the
+        # canonical list has 2 findings (SQLi + IDOR), not the 3 raw.
         assert "findings" in result
-        assert len(result["findings"]) == 3
+        assert len(result["findings"]) == 2
 
     @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
@@ -473,8 +487,10 @@ class TestOrchestratorEndToEnd:
 
         result = run_audit(mock_llm, sample_heatmap, sample_code_context)
 
+        # Canonical deduped: guardian emits SQLi+IDOR, hunter re-emits SQLi;
+        # the duplicate SQLi collapses, leaving 2 canonical findings.
         assert "findings" in result
-        assert len(result["findings"]) == 3
+        assert len(result["findings"]) == 2
 
     @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
@@ -554,8 +570,10 @@ class TestOrchestratorGraphExecution:
         assert "report" in final_state
         assert len(final_state["report"]) > 0
 
-        # Verify findings were accumulated
-        assert len(final_state["findings"]) == 3
+        # Verify findings were accumulated into the canonical deduped list:
+        # SQLi duplicated across guardian+inquisitor collapses 3 raw → 2.
+        canonical = final_state.get("final_findings", final_state["findings"])
+        assert len(canonical) == 2
 
     @patch("ia_forense.agents.orchestrator.graph.run_threat_modeling")
     @patch("ia_forense.agents.orchestrator.graph.run_guardian")
@@ -589,9 +607,11 @@ class TestOrchestratorGraphExecution:
         })
 
         # After execution:
-        # - findings should have 3 entries (one from each specialist)
+        # - findings holds the canonical deduped list (SQLi dup collapses
+        #   3 raw → 2) and the report is generated from that same list.
         # - report should be generated
-        assert len(final_state["findings"]) == 3
+        canonical = final_state.get("final_findings", final_state["findings"])
+        assert len(canonical) == 2
         assert final_state["report"] != ""
         assert "# Security Audit Report" in final_state["report"]
 
@@ -627,7 +647,8 @@ class TestOrchestratorGraphExecution:
         })
 
         # Guardian and Inquisitor findings should still be present
-        assert len(final_state["findings"]) == 2
+        canonical = final_state.get("final_findings", final_state["findings"])
+        assert len(canonical) == 2
         assert final_state["report"] != ""
 
 
@@ -757,7 +778,8 @@ class TestOnNodeCompleteCallback:
             on_node_complete=None,
         )
         assert "report" in result
-        assert len(result["findings"]) == 3
+        # Canonical deduped: 2 (SQLi + IDOR) — the duplicate SQLi collapses.
+        assert len(result["findings"]) == 2
 
     def test_build_orchestrator_graph_accepts_callback(self, mock_llm):
         """build_orchestrator_graph should accept on_node_complete parameter."""
@@ -804,7 +826,13 @@ class TestOnNodeCompleteCallback:
         assert callback.call_count == 6
         hunter_calls = [c for c in callback.call_args_list if c.args[0] == "hunter"]
         assert len(hunter_calls) == 1
-        assert hunter_calls[0].args[1] == {"findings": []}
+        # Hunter returns empty findings on failure AND emits a crash diagnostic
+        # (SDD llm-finding-gap: additive observability on agent failure).
+        hunter_result = hunter_calls[0].args[1]
+        assert hunter_result["findings"] == []
+        assert "diagnostics" in hunter_result
+        assert hunter_result["diagnostics"][0]["agent"] == "hunter"
+        assert hunter_result["diagnostics"][0]["error"] == "LLM error"
 
 
 # ---------------------------------------------------------------------------
