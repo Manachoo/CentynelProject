@@ -122,7 +122,8 @@
     "guardian": "Guardián",
     "hunter": "Cazador",
     "inquisitor": "Inquisidor",
-    "sast_summarizer": "Resumidor SAST"
+    "sast_summarizer": "Resumidor SAST",
+    "unknown": "Desconocido"
   },
   "RepoCard": {
     "scans": "{count, plural, one {# escaneo} other {# escaneos}}"

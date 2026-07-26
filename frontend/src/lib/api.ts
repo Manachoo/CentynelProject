@@ -376,8 +376,10 @@ export async function getScanDiff(
 export function downloadScanUrl(
   scanId: string,
   format: "json" | "markdown" | "pdf" = "json",
+  summary?: boolean,
 ): string {
-  return `${API_BASE_URL}${API_PREFIX}/scans/${scanId}/download?format=${format}`;
+  const base = `${API_BASE_URL}${API_PREFIX}/scans/${scanId}/download?format=${format}`;
+  return summary ? `${base}&summary=1` : base;
 }
 
 // ── Config Profile endpoints ─────────────────────────────────────────────

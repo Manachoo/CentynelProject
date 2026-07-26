@@ -164,6 +164,7 @@ describe("es.json catalog", () => {
     "Agent.hunter",
     "Agent.inquisitor",
     "Agent.sast_summarizer",
+    "Agent.unknown",
     "RepoCard.scans",
     "SeverityBar.criticalShort",
     "StatusBadge.label.pending",

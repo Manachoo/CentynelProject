@@ -131,11 +131,15 @@ export function FindingCard({
               {tOrigin(f.origin)}
             </span>
           )}
-          {f.agent && (
+          {f.agent ? (
             <span
               className={`border px-2 py-1 rounded text-xs font-bold uppercase ${AGENT_STYLES[f.agent]}`}
             >
               {tAgent(f.agent)}
+            </span>
+          ) : (
+            <span className="border px-2 py-1 rounded text-xs font-bold uppercase bg-gray-500/10 text-gray-400 border-gray-500/20">
+              {tAgent("unknown")}
             </span>
           )}
         </div>

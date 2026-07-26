@@ -52,18 +52,18 @@ describe("FindingCard", () => {
     }
   });
 
-  it("does not render an agent badge when agent is null (legacy scans)", () => {
+  it("renders unknown agent badge when agent is null (legacy scans)", () => {
     render(<FindingCard f={finding({ agent: null })} index={0} />);
-    expect(screen.queryByText(/^Agent\./)).not.toBeInTheDocument();
+    expect(screen.getByText("Agent.unknown")).toBeInTheDocument();
   });
 
-  it("does not render an agent badge when agent is absent (pre-PR-2 rows)", () => {
+  it("renders unknown agent badge when agent is absent (pre-PR-2 rows)", () => {
     const f: AuditFinding = { ...finding(), agent: undefined };
     render(<FindingCard f={f} index={0} />);
-    expect(screen.queryByText(/^Agent\./)).not.toBeInTheDocument();
+    expect(screen.getByText("Agent.unknown")).toBeInTheDocument();
   });
 
-  it("renders cleanly when origin and agent are both null", () => {
+  it("renders cleanly with unknown agent when origin and blast are also null", () => {
     render(
       <FindingCard
         f={finding({ origin: null, agent: null, blast_radius: null })}
@@ -71,6 +71,6 @@ describe("FindingCard", () => {
       />,
     );
     expect(screen.getByText("SQL Injection")).toBeInTheDocument();
-    expect(screen.queryByText(/^Agent\./)).not.toBeInTheDocument();
+    expect(screen.getByText("Agent.unknown")).toBeInTheDocument();
   });
 });
