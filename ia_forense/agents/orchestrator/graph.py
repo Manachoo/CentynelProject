@@ -8,6 +8,7 @@ node that deduplicates findings and generates the final Markdown report.
 from __future__ import annotations
 
 import logging
+import os
 from operator import add, or_
 from typing import Annotated, Any, Callable, Dict, List, Optional
 
@@ -15,6 +16,12 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import NotRequired, TypedDict
 
+from ia_forense.agents.diagnostics import (
+    DiagnosticsCollector,
+    build_error_diagnostic,
+    build_input_state,
+    build_specialist_diagnostic,
+)
 from ia_forense.agents.specialists.guardian import run_guardian
 from ia_forense.agents.specialists.hunter import run_hunter
 from ia_forense.agents.specialists.inquisitor import run_inquisitor
@@ -50,6 +57,11 @@ class OrchestratorState(TypedDict):
     threat_model: Dict[str, Any]
     findings: Annotated[List[AuditFinding], add]
     report: str
+    # Per-agent diagnostic records from each LLM node (Guardian, Hunter,
+    # Inquisitor, SAST summarizer, threat modeling). Uses the ``add`` reducer so
+    # parallel fan-out nodes can each append their record independently — same
+    # pattern as ``findings``. Pure additive observability (SDD llm-finding-gap).
+    diagnostics: Annotated[List[Dict[str, Any]], add]
     # SAST summarizer result: counts of evaluated/confirmed/false_positives/intentional.
     # Populated by the sast_summarizer node; None when the node is skipped.
     sast_summary: NotRequired[Optional[Dict[str, int]]]
@@ -63,6 +75,9 @@ class OrchestratorState(TypedDict):
     graphify_report: NotRequired[Optional[str]]
     degraded: NotRequired[Annotated[bool, or_]]
     degraded_reason: NotRequired[Optional[str]]
+    # Validated + deduplicated findings set by _synthesize_node.
+    # Used by run_audit to return clean findings instead of raw aggregated ones.
+    final_findings: NotRequired[Optional[List[AuditFinding]]]
 
 
 def _run_graphify_node(state: OrchestratorState) -> Dict[str, Any]:
@@ -114,12 +129,24 @@ def _run_threat_modeling_node(
             capture token usage (passed through to ``run_threat_modeling``).
 
     Returns:
-        Dict with ``threat_model`` key containing the model dump or empty dict.
+        Dict with ``threat_model`` key containing the model dump or empty dict,
+        plus a ``diagnostics`` record (model + input state, no findings).
     """
-    return run_threat_modeling(
-        llm, state["heatmap"], state["code_context"],
-        usage_handler=usage_handler,
-    )
+    collector = DiagnosticsCollector()
+    try:
+        return run_threat_modeling(
+            llm, state["heatmap"], state["code_context"],
+            usage_handler=usage_handler, diagnostics_collector=collector,
+        )
+    except Exception as exc:  # defensive: run_threat_modeling swallows its own
+        logger.exception("Threat modeling node failed")
+        return {
+            "threat_model": {},
+            "diagnostics": [build_error_diagnostic(
+                agent="threat_modeling", llm=llm, collector=collector,
+                input_state=build_input_state(state), exc=exc,
+            )],
+        }
 
 
 def _run_guardian_node(
@@ -136,17 +163,20 @@ def _run_guardian_node(
             capture token usage (passed through to ``run_guardian``).
 
     Returns:
-        Dict with ``findings`` key and optional ``degraded`` flag update.
+        Dict with ``findings`` and a one-element ``diagnostics`` record.
     """
+    collector = DiagnosticsCollector()
+    input_state = build_input_state(state)
     try:
         # Build kwargs so the ``usage_handler`` kwarg is only forwarded when
         # actually set — keeps the specialist call signature identical to the
         # original when no handler is used (preserves existing tests asserting
-        # exact call kwargs).
+        # exact call kwargs). The collector is always threaded.
         kwargs: Dict[str, Any] = {
             "valid_files": state.get("valid_files", []),
             "threat_model": state.get("threat_model", {}),
             "graphify_report": state.get("graphify_report"),
+            "diagnostics_collector": collector,
         }
         if usage_handler is not None:
             kwargs["usage_handler"] = usage_handler
@@ -157,10 +187,23 @@ def _run_guardian_node(
             logger.warning("Guardian returned 0 findings — possible anti-hallucination over-filtering")
         else:
             logger.info("Guardian returned %d findings", len(findings_list))
-        return {"findings": findings_list}
-    except Exception:
+        return {
+            "findings": findings_list,
+            "diagnostics": [build_specialist_diagnostic(
+                agent="guardian", llm=llm, collector=collector,
+                findings=findings_list, valid_files=state.get("valid_files", []),
+                input_state=input_state, repo_path=state.get("repo_path"),
+            )],
+        }
+    except Exception as exc:
         logger.exception("Guardian agent failed")
-        return {"findings": []}
+        return {
+            "findings": [],
+            "diagnostics": [build_error_diagnostic(
+                agent="guardian", llm=llm, collector=collector,
+                input_state=input_state, exc=exc,
+            )],
+        }
 
 
 def _run_hunter_node(
@@ -177,12 +220,15 @@ def _run_hunter_node(
             capture token usage (passed through to ``run_hunter``).
 
     Returns:
-        Dict with ``findings`` key.
+        Dict with ``findings`` and a one-element ``diagnostics`` record.
     """
+    collector = DiagnosticsCollector()
+    input_state = build_input_state(state)
     try:
         kwargs: Dict[str, Any] = {
             "valid_files": state.get("valid_files", []),
             "threat_model": state.get("threat_model", {}),
+            "diagnostics_collector": collector,
         }
         if usage_handler is not None:
             kwargs["usage_handler"] = usage_handler
@@ -193,10 +239,23 @@ def _run_hunter_node(
             logger.warning("Hunter returned 0 findings — possible anti-hallucination over-filtering")
         else:
             logger.info("Hunter returned %d findings", len(findings_list))
-        return {"findings": findings_list}
-    except Exception:
+        return {
+            "findings": findings_list,
+            "diagnostics": [build_specialist_diagnostic(
+                agent="hunter", llm=llm, collector=collector,
+                findings=findings_list, valid_files=state.get("valid_files", []),
+                input_state=input_state, repo_path=state.get("repo_path"),
+            )],
+        }
+    except Exception as exc:
         logger.exception("Hunter agent failed")
-        return {"findings": []}
+        return {
+            "findings": [],
+            "diagnostics": [build_error_diagnostic(
+                agent="hunter", llm=llm, collector=collector,
+                input_state=input_state, exc=exc,
+            )],
+        }
 
 
 def _run_inquisitor_node(
@@ -213,12 +272,15 @@ def _run_inquisitor_node(
             capture token usage (passed through to ``run_inquisitor``).
 
     Returns:
-        Dict with ``findings`` key.
+        Dict with ``findings`` and a one-element ``diagnostics`` record.
     """
+    collector = DiagnosticsCollector()
+    input_state = build_input_state(state)
     try:
         kwargs: Dict[str, Any] = {
             "valid_files": state.get("valid_files", []),
             "threat_model": state.get("threat_model", {}),
+            "diagnostics_collector": collector,
         }
         if usage_handler is not None:
             kwargs["usage_handler"] = usage_handler
@@ -229,10 +291,23 @@ def _run_inquisitor_node(
             logger.warning("Inquisitor returned 0 findings — possible anti-hallucination over-filtering")
         else:
             logger.info("Inquisitor returned %d findings", len(findings_list))
-        return {"findings": findings_list}
-    except Exception:
+        return {
+            "findings": findings_list,
+            "diagnostics": [build_specialist_diagnostic(
+                agent="inquisitor", llm=llm, collector=collector,
+                findings=findings_list, valid_files=state.get("valid_files", []),
+                input_state=input_state, repo_path=state.get("repo_path"),
+            )],
+        }
+    except Exception as exc:
         logger.exception("Inquisitor agent failed")
-        return {"findings": []}
+        return {
+            "findings": [],
+            "diagnostics": [build_error_diagnostic(
+                agent="inquisitor", llm=llm, collector=collector,
+                input_state=input_state, exc=exc,
+            )],
+        }
 
 
 def _run_sast_summarizer_node(
@@ -242,8 +317,9 @@ def _run_sast_summarizer_node(
 ) -> Dict[str, Any]:
     """Execute the SAST summarizer agent to evaluate raw SAST findings.
 
-    Calls ``run_sast_summarizer`` with the current state. On any exception,
-    returns an empty result so the pipeline continues.
+    Calls ``run_sast_summarizer`` with the current state. The runner builds its
+    own ``diagnostics`` record (it owns the per-verdict data); this wrapper adds
+    one defensively if absent and captures a crash diagnostic on exception.
 
     Args:
         state: Current graph state (must include ``heatmap`` and ``valid_files``).
@@ -252,15 +328,32 @@ def _run_sast_summarizer_node(
             capture token usage.
 
     Returns:
-        Dict with ``findings`` list and ``sast_summary`` dict.
+        Dict with ``findings`` list, ``sast_summary`` dict and ``diagnostics``.
     """
+    collector = DiagnosticsCollector()
     try:
-        if usage_handler is not None:
-            return run_sast_summarizer(state, llm, usage_handler=usage_handler)
-        return run_sast_summarizer(state, llm)
-    except Exception:
+        result = run_sast_summarizer(
+            state, llm, usage_handler=usage_handler, diagnostics_collector=collector,
+        )
+        if "diagnostics" not in result:  # defensive: runner always sets it now
+            result["diagnostics"] = [build_specialist_diagnostic(
+                agent="sast_summarizer", llm=llm, collector=collector,
+                findings=result.get("findings", []),
+                valid_files=state.get("valid_files", []),
+                input_state=build_input_state(state),
+                repo_path=state.get("repo_path"),
+            )]
+        return result
+    except Exception as exc:
         logger.exception("SAST summarizer agent failed")
-        return {"findings": [], "sast_summary": None}
+        return {
+            "findings": [],
+            "sast_summary": None,
+            "diagnostics": [build_error_diagnostic(
+                agent="sast_summarizer", llm=llm, collector=collector,
+                input_state=build_input_state(state), exc=exc,
+            )],
+        }
 
 
 def _route_after_specialists(state: OrchestratorState) -> str:
@@ -276,15 +369,79 @@ def _route_after_specialists(state: OrchestratorState) -> str:
     return "sast_summarizer" if sast_findings else "synthesize"
 
 
+def _normalize_file_path(
+    file_path: str,
+    repo_path: Optional[str] = None,
+) -> str:
+    """Normalize a ``file_path`` from an LLM finding for valid-inventory matching.
+
+    LLMs are non-deterministic and frequently emit paths with:
+    - Leading ``./`` or ``.\\`` prefixes
+    - Windows backslash separators
+    - Absolute paths (e.g. ``/tmp/clone/repo/routes/login.ts``)
+    - Trailing / embedded whitespace
+
+    This function strips all of those so the normalized path can be compared
+    against the relative POSIX-style valid-file inventory.
+
+    Args:
+        file_path: Raw file_path from an ``AuditFinding``.
+        repo_path: Optional absolute path to the cloned repository root. Used
+            to relativize absolute paths emitted by the LLM. When ``None``, only
+            whitespace, separator, and prefix normalization is applied.
+
+    Returns:
+        Normalized relative POSIX path, or the original string if it was empty.
+    """
+    if not file_path or not file_path.strip():
+        return file_path
+
+    normalized = file_path.strip()
+
+    # Normalize Windows backslashes → forward slashes.
+    normalized = normalized.replace("\\", "/")
+
+    # Strip leading "./" prefix (LLMs often emit "./routes/login.ts").
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+
+    # If the result is now empty (input was just "./" or ".\\"), bail out.
+    if not normalized:
+        return file_path
+
+    # Relativize absolute paths against the repo root.
+    if repo_path and normalized.startswith("/"):
+        repo_normalized = repo_path.replace("\\", "/").rstrip("/")
+        prefix = repo_normalized + "/"
+        if normalized.startswith(prefix):
+            normalized = normalized[len(prefix):]
+        elif normalized == repo_normalized:
+            # Edge case: LLM emitted the repo root itself as file_path.
+            normalized = ""
+
+    # Collapse double slashes that may have been introduced.
+    while "//" in normalized:
+        normalized = normalized.replace("//", "/")
+
+    return normalized
+
+
 def _validate_findings(
     findings: List[AuditFinding],
     valid_files: List[str],
+    repo_path: Optional[str] = None,
 ) -> List[AuditFinding]:
     """Drop findings whose ``file_path`` is not in the valid file inventory.
+
+    Before checking, each finding's ``file_path`` is normalized through
+    :func:`_normalize_file_path` so that common LLM output variations
+    (whitespace, leading ``./``, backslashes, absolute paths) do not cause
+    valid findings to be silently dropped.
 
     Args:
         findings: List of findings to validate.
         valid_files: List of valid relative file paths from the repository.
+        repo_path: Optional absolute repo root for relativizing absolute paths.
 
     Returns:
         Filtered list containing only findings with valid file paths.
@@ -297,12 +454,16 @@ def _validate_findings(
     validated: List[AuditFinding] = []
 
     for finding in findings:
-        if finding.file_path in valid_set:
+        raw_path = finding.file_path
+        normalized = _normalize_file_path(raw_path, repo_path=repo_path)
+
+        if normalized in valid_set:
             validated.append(finding)
         else:
             logger.warning(
-                "Dropping finding for non-existent file: %s (issue: %s)",
-                finding.file_path,
+                "Dropping finding for non-existent file: %s → %s (issue: %s)",
+                raw_path,
+                normalized,
                 finding.issue_title,
             )
 
@@ -339,9 +500,11 @@ def _synthesize_node(
 
     findings = state.get("findings", [])
     valid_files = state.get("valid_files", [])
+    repo_path = state.get("repo_path")
 
     # Post-validation: drop findings referencing non-existent files.
-    findings = _validate_findings(findings, valid_files)
+    # repo_path is forwarded so absolute LLM paths can be relativized.
+    findings = _validate_findings(findings, valid_files, repo_path=repo_path)
 
     # Use sast_summary from state if not explicitly passed
     if sast_summary is None:
@@ -355,7 +518,7 @@ def _synthesize_node(
         usage_handler=usage_handler,
         sast_summary=sast_summary,
     )
-    return {"report": report}
+    return {"report": report, "final_findings": findings}
 
 
 def build_orchestrator_graph(
@@ -561,10 +724,16 @@ def run_audit(
         "valid_files": valid_files or [],
         "threat_model": {},
         "findings": [],
+        "diagnostics": [],
         "report": "",
         "sast_summary": None,
         "repo_path": repo_path,
         "use_graphify": use_graphify,
     })
+    # Use the validated + deduplicated findings from the synthesizer node
+    # when available. Falls back to raw aggregated findings for backward compat.
+    final = result.get("final_findings")
+    if final is not None:
+        result["findings"] = final
     result["token_usage"] = _aggregate_usage(usage_handler)
     return result
