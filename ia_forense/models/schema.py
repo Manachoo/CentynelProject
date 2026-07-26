@@ -99,6 +99,14 @@ class AuditFinding(BaseModel):
         default=None,
         description="SAST tool that produced this finding. None for agent-generated findings."
     )
+    agent: Optional[Literal["guardian", "hunter", "inquisitor", "sast_summarizer"]] = Field(
+        default=None,
+        description="Specialist that emitted this finding. None for legacy/untagged scans."
+    )
+    co_agents: Optional[List[str]] = Field(
+        default=None,
+        description="Other agents merged into this finding by semantic dedup (display only)."
+    )
     issue_title: str = Field(min_length=3, description="Título corto y preciso del problema")
 
     @field_validator("category", mode="before")

@@ -112,8 +112,11 @@ class TestGuardianAgent:
         mock_create.return_value = mock_chain
         
         result = run_guardian(Mock(), {}, "context")
-        assert result == findings
         assert len(result) == num_findings
+        # run_guardian tags every emitted finding with its specialist identity (PR2).
+        assert all(f.agent == "guardian" for f in result)
+        # Tagging must not disturb any other field emitted by the LLM.
+        assert [f.model_copy(update={"agent": None}) for f in result] == findings
 
 
 class TestHunterAgent:
@@ -136,8 +139,11 @@ class TestHunterAgent:
         mock_create.return_value = mock_chain
         
         result = run_hunter(Mock(), {}, "context")
-        assert result == findings
         assert len(result) == num_findings
+        # run_hunter tags every emitted finding with its specialist identity (PR2).
+        assert all(f.agent == "hunter" for f in result)
+        # Tagging must not disturb any other field emitted by the LLM.
+        assert [f.model_copy(update={"agent": None}) for f in result] == findings
 
 
 class TestInquisitorAgent:
@@ -160,8 +166,11 @@ class TestInquisitorAgent:
         mock_create.return_value = mock_chain
         
         result = run_inquisitor(Mock(), {}, "context")
-        assert result == findings
         assert len(result) == num_findings
+        # run_inquisitor tags every emitted finding with its specialist identity (PR2).
+        assert all(f.agent == "inquisitor" for f in result)
+        # Tagging must not disturb any other field emitted by the LLM.
+        assert [f.model_copy(update={"agent": None}) for f in result] == findings
 
 
 class TestAgentStructuredOutput:

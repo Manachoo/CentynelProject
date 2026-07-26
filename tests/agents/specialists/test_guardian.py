@@ -142,10 +142,13 @@ class TestGuardianProcessesFindings:
             threat_model=sample_threat_model,
         )
 
-        assert result == expected
         assert isinstance(result, list)
         assert len(result) == 1
         assert result[0].category == "Broken Access Control"
+        # run_guardian tags every emitted finding with its specialist identity (PR2).
+        assert result[0].agent == "guardian"
+        # Tagging must not disturb other fields emitted by the LLM.
+        assert result[0].model_copy(update={"agent": None}) == expected[0]
 
     def test_run_guardian_invokes_chain_with_prompt_values(
         self, mock_llm, sample_heatmap

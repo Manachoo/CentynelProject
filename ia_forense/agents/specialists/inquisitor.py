@@ -129,6 +129,16 @@ def create_inquisitor_agent(
     return raw_chain | _parse_raw
 
 
+def _tag_agent(findings: List[AuditFinding], agent: str) -> List[AuditFinding]:
+    """Return copies of *findings* with the ``agent`` provenance field set.
+
+    Specialists tag their own findings at emit time (design D3) so the
+    canonical deduplicated list and every downstream renderer can attribute
+    each finding to the specialist that produced it.
+    """
+    return [f.model_copy(update={"agent": agent}) for f in findings]
+
+
 def run_inquisitor(
     llm: BaseChatModel,
     heatmap: Dict[str, Any],
@@ -138,6 +148,7 @@ def run_inquisitor(
     threat_model: Optional[Dict[str, Any]] = None,
     prompt: Optional[ChatPromptTemplate] = None,
     usage_handler: Optional[Any] = None,
+    diagnostics_collector: Optional[Any] = None,
 ) -> List[AuditFinding]:
     """Convenience function to run the Inquisitor agent synchronously.
 
@@ -153,6 +164,12 @@ def run_inquisitor(
             ``config={"callbacks": [...]}`` so token usage is captured for
             OpenAI-compatible providers (OpenRouter included). When ``None``
             (default) no callbacks are attached and behaviour is unchanged.
+        diagnostics_collector: Optional ``DiagnosticsCollector`` (or any callback
+            handler) capturing the raw LLM response for observability. It is
+            attached BEFORE ``usage_handler`` in
+            ``config={"callbacks": [collector, usage_handler]}`` so it never
+            replaces usage tracking. When ``None`` (default) the finding
+            production path is identical to the un-instrumented behaviour.
 
     Returns:
         A list of ``AuditFinding`` objects with logic/access control vulnerability details.
@@ -164,12 +181,15 @@ def run_inquisitor(
         "valid_files": format_file_inventory(valid_files or []),
         "threat_model": format_threat_model(threat_model or {}),
     }
+    # Collector precedes usage_handler (never replaces it). Empty list → no
+    # ``config`` passed, preserving the un-instrumented call signature.
+    callbacks = [c for c in (diagnostics_collector, usage_handler) if c is not None]
     invoke_kwargs: Dict[str, Any] = {}
-    if usage_handler is not None:
-        invoke_kwargs["config"] = {"callbacks": [usage_handler]}
+    if callbacks:
+        invoke_kwargs["config"] = {"callbacks": callbacks}
     try:
         result = chain.invoke(inputs, **invoke_kwargs)
-        return result.findings
+        return _tag_agent(result.findings, "inquisitor")
     except (TypeError, Exception) as e:
         # Structured output not supported by this model (e.g. OpenRouter
         # models returning HTTP 200 with choices: null). Retry with manual
@@ -179,6 +199,6 @@ def run_inquisitor(
         )
         chain = create_inquisitor_agent(llm, prompt=prompt, use_structured=False)
         result = chain.invoke(inputs, **invoke_kwargs)
-        return result.findings
+        return _tag_agent(result.findings, "inquisitor")
 
 

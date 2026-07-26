@@ -24,6 +24,9 @@ logger = logging.getLogger(__name__)
 # Shared weight mapping used by deduplicate, sort_by_blast_radius, and semantic dedup.
 BLAST_RADIUS_WEIGHTS: dict[str, int] = {"Systemic": 3, "Modular": 2, "Isolated": 1}
 
+# Severity ordering used to pick the "survivor" source finding in semantic merge (D7).
+_SEVERITY_WEIGHTS: dict[str, int] = {"Critical": 3, "Warning": 2, "Suggestion": 1}
+
 # Maximum character length for data_flow_trace before truncation.
 _MAX_TRACE_LEN = 2000
 
@@ -38,9 +41,12 @@ the same root cause into a single consolidated finding.
 
 You MUST follow these 5 merge rules strictly:
 
-1. **Structured Markdown Evidence**: The merged `evidence` field MUST use \
-structured Markdown with `### Perspective: {{source_agent}}` headers for each \
-source finding. Never concatenate evidence as plain text.
+1. **Structured Markdown Evidence with Perspective Attribution**: The merged \
+`evidence` field MUST use structured Markdown with a \
+`### Perspective: {{source_agent}}` header for each source finding, where \
+`{{source_agent}}` is that source finding's `agent` field (use `unknown` when \
+`agent` is null). Never concatenate evidence as plain text and never drop a \
+source finding's perspective header.
 
 2. **Line Range from Most Critical Source**: The merged `line_range` \
 (`start_line`, `end_line`) MUST be taken from the source finding with the \
@@ -158,11 +164,74 @@ def _group_findings(findings: List[AuditFinding]) -> List[List[AuditFinding]]:
 
 
 def _serialize_finding(f: AuditFinding) -> dict:
-    """Serialize a single finding for the LLM prompt, truncating long fields."""
+    """Serialize a single finding for the LLM merge prompt, truncating long fields.
+
+    Always surfaces ``agent`` and ``origin`` so the semantic-merge prompt can
+    render `### Perspective: {{source_agent}}` headers (see
+    ``MERGE_SYSTEM_PROMPT`` rule #1). A ``None`` agent is rendered as
+    ``"unknown"`` so legacy/untagged findings still get a labeled perspective
+    rather than a null label the LLM might drop.
+    """
     data = f.model_dump()
     if data.get("data_flow_trace"):
         data["data_flow_trace"] = _truncate_field(data["data_flow_trace"])
+    # Guarantee a non-null perspective label for the merge prompt.
+    data["agent"] = f.agent or "unknown"
     return data
+
+
+def _with_merge_attribution(
+    merged: List[AuditFinding],
+    sources: List[AuditFinding],
+) -> List[AuditFinding]:
+    """Attach ``agent``/``co_agents`` attribution to LLM-merged findings (design D7).
+
+    Each merged finding's ``agent`` is set to the *survivor* source finding's
+    agent — the source with the highest severity, tie-broken by blast radius
+    (the same "most critical source" the merge rules privilege for the line
+    range). When the group spanned more than one distinct specialist
+    (``>1`` non-null ``agent`` among *sources*), ``co_agents`` is populated
+    with the *other* distinct agents so the UI can render "merged across
+    guardian, hunter". ``model_copy`` is used so the LLM-returned findings are
+    not mutated.
+
+    Args:
+        merged: Findings returned by the LLM merge.
+        sources: The original group of source findings that were merged.
+
+    Returns:
+        A new list of findings with attribution applied. When the group had
+        zero or one distinct agent, only the primary ``agent`` is (re)set and
+        ``co_agents`` is left ``None`` (the pre-attribution behavior).
+    """
+    if not sources or not merged:
+        return merged
+
+    distinct_agents = sorted({f.agent for f in sources if f.agent})
+
+    # Survivor = most critical source finding (severity, then blast radius).
+    survivor = max(
+        sources,
+        key=lambda f: (
+            _SEVERITY_WEIGHTS.get(f.severity, 0),
+            BLAST_RADIUS_WEIGHTS.get(f.blast_radius, 0),
+        ),
+    )
+    survivor_agent = survivor.agent
+
+    if len(distinct_agents) < 2:
+        # Single (or no) agent contributed — preserve the survivor's identity
+        # without a co_agents list. Nothing to do if the survivor was untagged.
+        if survivor_agent is None:
+            return merged
+        return [f.model_copy(update={"agent": survivor_agent}) for f in merged]
+
+    # Cross-agent merge: record the other distinct agents on every merged finding.
+    others = [a for a in distinct_agents if a != survivor_agent]
+    update: Dict[str, Any] = {"co_agents": others}
+    if survivor_agent is not None:
+        update["agent"] = survivor_agent
+    return [f.model_copy(update=update) for f in merged]
 
 
 def _merge_group_via_llm(
@@ -212,7 +281,10 @@ def _merge_group_via_llm(
             logger.warning("LLM returned empty findings for group; triggering fallback")
             return None
 
-        return result.findings
+        # Attribution: stamp merged findings with the survivor's ``agent`` and,
+        # when the group spanned >1 specialist, the contributing ``co_agents``
+        # (design D7). Transparent when the sources were untagged (legacy).
+        return _with_merge_attribution(result.findings, group)
 
     except Exception:
         logger.exception("LLM merge failed for group; triggering fallback")

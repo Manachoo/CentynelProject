@@ -256,6 +256,8 @@ class TestRunSastSummarizerMixedVerdicts:
 
         assert len(result["findings"]) == 2
         assert all(f.origin in ("semgrep", "gitleaks", "trivy") for f in result["findings"])
+        # PR2: confirmed findings are tagged with the sast_summarizer specialist identity.
+        assert all(f.agent == "sast_summarizer" for f in result["findings"])
 
         assert result["sast_summary"] is not None
         assert result["sast_summary"]["evaluated"] == 4

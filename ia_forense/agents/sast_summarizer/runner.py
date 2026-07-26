@@ -7,7 +7,8 @@ The main entry point is ``run_sast_summarizer`` which:
 4. Builds a batch prompt and calls the LLM with ``with_structured_output(SASTVerdictList)``.
 5. Filters CONFIRMED verdicts, sets ``origin`` on each AuditFinding.
 6. Recalculates the summary from actual verdicts (does not trust LLM counts).
-7. Returns ``{"findings": [...], "sast_summary": {...}}``.
+7. Returns ``{"findings": [...], "sast_summary": {...}, "diagnostics": [record]}``,
+   where the diagnostic record includes the per-verdict ``sast_verdicts``.
 """
 
 from __future__ import annotations
@@ -17,6 +18,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from langchain_core.language_models import BaseChatModel
 
+from ia_forense.agents.diagnostics import (
+    DiagnosticsCollector,
+    build_error_diagnostic,
+    build_input_state,
+    build_specialist_diagnostic,
+)
 from ia_forense.agents.sast_summarizer.prompt import (
     SAST_SUMMARIZER_SYSTEM_PROMPT,
     build_sast_human_prompt,
@@ -24,6 +31,8 @@ from ia_forense.agents.sast_summarizer.prompt import (
 from ia_forense.models.schema import SASTVerdictList
 
 logger = logging.getLogger(__name__)
+
+_SAST_AGENT = "sast_summarizer"
 
 # Severity mapping from SAST tools to AuditFinding severity.
 _SEVERITY_MAP = {
@@ -180,6 +189,7 @@ def run_sast_summarizer(
     llm: BaseChatModel,
     *,
     usage_handler: Optional[Any] = None,
+    diagnostics_collector: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Run the SAST summarizer: evaluate raw SAST findings via a batch LLM call.
 
@@ -191,21 +201,36 @@ def run_sast_summarizer(
         usage_handler: Optional callback handler attached to the LLM call via
             ``config={"callbacks": [...]}`` to capture token usage. When
             ``None`` (default) no callbacks are attached.
+        diagnostics_collector: Optional ``DiagnosticsCollector`` capturing the
+            raw LLM response for observability. Attached BEFORE
+            ``usage_handler`` in ``config={"callbacks": [collector,
+            usage_handler]}`` so it never replaces usage tracking. When
+            ``None`` (default) finding production is unchanged.
 
     Returns:
-        Dict with two keys:
-        - ``findings``: List of ``AuditFinding`` objects (only CONFIRMED, with
-          ``origin`` set). Empty list if no findings or all discarded.
-        - ``sast_summary``: Dict with keys ``evaluated``, ``confirmed``,
-          ``false_positives``, ``intentional``. None when no SAST findings
-          were present (runner skipped).
+        Dict with two keys (``findings``, ``sast_summary``); when a
+        ``diagnostics_collector`` is passed a third key ``diagnostics`` is
+        added with a one-element diagnostic record (includes ``sast_verdicts``
+        on the LLM-evaluated path and an ``error`` on the LLM-failure path).
     """
     heatmap = state.get("heatmap", {})
     raw_findings: List[Dict[str, Any]] = heatmap.get("sast_findings", [])
+    # Diagnostics are opt-in: the ``diagnostics`` key is present IFF a collector
+    # is passed. Direct callers (and existing tests) get the original shape.
+    instrumented = diagnostics_collector is not None
+    input_state = build_input_state(state) if instrumented else {}
+    collector = diagnostics_collector
 
     if not raw_findings:
-        logger.info("SAST summarizer: no sast_findings — skipping")
-        return {"findings": [], "sast_summary": None}
+        logger.info("SAST summarizer: no sast_findings - skipping")
+        out: Dict[str, Any] = {"findings": [], "sast_summary": None}
+        if instrumented:
+            out["diagnostics"] = [build_specialist_diagnostic(
+                agent=_SAST_AGENT, llm=llm, collector=collector,
+                findings=[], valid_files=state.get("valid_files", []),
+                input_state=input_state, sast_verdicts=[],
+            )]
+        return out
 
     code_context = state.get("code_context", "")
     valid_files = state.get("valid_files", [])
@@ -218,8 +243,8 @@ def run_sast_summarizer(
             normalized.append(n)
 
     if not normalized:
-        logger.warning("SAST summarizer: all %d findings were malformed — no LLM call", len(raw_findings))
-        return {
+        logger.warning("SAST summarizer: all %d findings were malformed - no LLM call", len(raw_findings))
+        out = {
             "findings": [],
             "sast_summary": {
                 "evaluated": 0,
@@ -228,23 +253,39 @@ def run_sast_summarizer(
                 "intentional": 0,
             },
         }
+        if instrumented:
+            out["diagnostics"] = [build_specialist_diagnostic(
+                agent=_SAST_AGENT, llm=llm, collector=collector,
+                findings=[], valid_files=valid_files,
+                input_state=input_state, sast_verdicts=[],
+            )]
+        return out
 
     # 2. Build prompt and call LLM
     human_prompt = build_sast_human_prompt(normalized, code_context, valid_files)
     structured_llm = llm.with_structured_output(SASTVerdictList)
     messages = [("system", SAST_SUMMARIZER_SYSTEM_PROMPT), ("human", human_prompt)]
 
+    # Collector precedes usage_handler (never replaces it). Empty list → no
+    # ``config`` passed, preserving the un-instrumented call signature.
+    callbacks = [c for c in (diagnostics_collector, usage_handler) if c is not None]
     invoke_kwargs: Dict[str, Any] = {}
-    if usage_handler is not None:
-        invoke_kwargs["config"] = {"callbacks": [usage_handler]}
+    if callbacks:
+        invoke_kwargs["config"] = {"callbacks": callbacks}
 
     try:
         result: SASTVerdictList = structured_llm.invoke(messages, **invoke_kwargs)
-    except Exception:
+    except Exception as exc:
         logger.exception("SAST summarizer: LLM call failed")
-        return {"findings": [], "sast_summary": None}
+        out = {"findings": [], "sast_summary": None}
+        if instrumented:
+            out["diagnostics"] = [build_error_diagnostic(
+                agent=_SAST_AGENT, llm=llm, collector=collector,
+                input_state=input_state, exc=exc,
+            )]
+        return out
 
-    # 3. Filter CONFIRMED verdicts and set origin
+    # 3. Filter CONFIRMED verdicts, tag the emitting specialist, and set origin
     confirmed_findings: List = []
     confirmed = 0
     false_positives = 0
@@ -255,17 +296,29 @@ def run_sast_summarizer(
             confirmed += 1
             if verdict.audit_finding is not None:
                 finding = verdict.audit_finding
-                # Set origin from the normalized finding if possible
+                # Tag the emitting specialist and restore SAST tool provenance.
                 idx = verdict.finding_index
+                update: Dict[str, Any] = {"agent": _SAST_AGENT}
                 if 0 <= idx < len(normalized):
                     origin = normalized[idx].get("origin")
                     if origin:
-                        finding = finding.model_copy(update={"origin": origin})
+                        update["origin"] = origin
+                finding = finding.model_copy(update=update)
                 confirmed_findings.append(finding)
         elif verdict.verdict == "FALSE_POSITIVE":
             false_positives += 1
         elif verdict.verdict == "INTENTIONAL":
             intentional += 1
+
+    # Per-verdict diagnostic records (REQ-1: finding_index, verdict, reasoning).
+    sast_verdicts = [
+        {
+            "finding_index": v.finding_index,
+            "verdict": v.verdict,
+            "reasoning": v.reasoning,
+        }
+        for v in result.verdicts
+    ]
 
     # 4. Recalculate summary (don't trust LLM counts)
     total_evaluated = len(normalized)
@@ -281,4 +334,14 @@ def run_sast_summarizer(
         total_evaluated, confirmed, false_positives, intentional,
     )
 
-    return {"findings": confirmed_findings, "sast_summary": summary}
+    out = {
+        "findings": confirmed_findings,
+        "sast_summary": summary,
+    }
+    if instrumented:
+        out["diagnostics"] = [build_specialist_diagnostic(
+            agent=_SAST_AGENT, llm=llm, collector=collector,
+            findings=confirmed_findings, valid_files=valid_files,
+            input_state=input_state, sast_verdicts=sast_verdicts,
+        )]
+    return out

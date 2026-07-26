@@ -19,7 +19,9 @@ from pydantic import ValidationError
 from ia_forense.agents.synthesizer.report import (
     _group_findings,
     _merge_group_via_llm,
+    _serialize_finding,
     _truncate_field,
+    _with_merge_attribution,
     deduplicate,
     deduplicate_semantic,
     dedupe_findings,
@@ -46,6 +48,8 @@ def _make_finding(
     evidence: str = "Technical evidence here",
     suggested_fix: str = "Apply parameterized queries",
     origin: str | None = None,
+    agent: str | None = None,
+    co_agents: list[str] | None = None,
 ) -> AuditFinding:
     """Create a valid AuditFinding with sensible defaults."""
     return AuditFinding(
@@ -56,6 +60,8 @@ def _make_finding(
         severity=severity,
         blast_radius=blast_radius,
         origin=origin,
+        agent=agent,
+        co_agents=co_agents,
         issue_title=issue_title,
         data_flow_trace=data_flow_trace,
         proof_of_concept=proof_of_concept,
@@ -211,6 +217,152 @@ class TestMergeGroupViaLlm:
 
         result = _merge_group_via_llm(group, llm)
         assert result is None
+
+
+# ===========================================================================
+# agent attribution (merge co_agents / propagation) tests — PR2 (D7)
+# ===========================================================================
+
+class TestMergeAttribution:
+    """Tests for agent attribution on LLM-merged findings (design D7, PR2)."""
+
+    def test_serialize_finding_emits_agent_and_origin(self):
+        """_serialize_finding surfaces the agent and origin provenance fields."""
+        f = _make_finding(agent="guardian", origin="semgrep")
+        data = _serialize_finding(f)
+        assert data["agent"] == "guardian"
+        assert data["origin"] == "semgrep"
+
+    def test_serialize_finding_renders_unknown_agent_for_legacy(self):
+        """A None agent is rendered as 'unknown' so the merge prompt keeps a label."""
+        f = _make_finding(agent=None)
+        data = _serialize_finding(f)
+        assert data["agent"] == "unknown"
+
+    def test_single_agent_merge_sets_primary_agent_no_co_agents(self):
+        """A group from one specialist keeps that agent and sets no co_agents."""
+        group = [
+            _make_finding(agent="guardian", severity="Critical"),
+            _make_finding(agent="guardian", severity="Warning", start_line=30, end_line=40),
+        ]
+        merged = FindingsList(findings=[_make_finding(issue_title="Merged", severity="Critical")])
+        llm = _make_stub_llm(merged)
+
+        result = _merge_group_via_llm(group, llm)
+
+        assert result is not None and len(result) == 1
+        assert result[0].agent == "guardian"
+        assert result[0].co_agents is None
+
+    def test_cross_agent_merge_sets_co_agents(self):
+        """guardian+hunter group → merged finding carries the other agent as co_agents."""
+        group = [
+            _make_finding(agent="guardian", severity="Critical", blast_radius="Systemic"),
+            _make_finding(
+                agent="hunter", severity="Warning", blast_radius="Modular",
+                start_line=30, end_line=40,
+            ),
+        ]
+        merged = FindingsList(findings=[_make_finding(issue_title="Merged", severity="Critical")])
+        llm = _make_stub_llm(merged)
+
+        result = _merge_group_via_llm(group, llm)
+
+        assert result is not None and len(result) == 1
+        # Survivor (highest severity) is guardian → primary agent guardian.
+        assert result[0].agent == "guardian"
+        # The other distinct agent is recorded for transparent display.
+        assert result[0].co_agents == ["hunter"]
+
+    def test_cross_agent_merge_survivor_is_highest_severity(self):
+        """When the hunter finding is most severe, the survivor agent is hunter."""
+        group = [
+            _make_finding(agent="guardian", severity="Warning", blast_radius="Systemic"),
+            _make_finding(
+                agent="hunter", severity="Critical", blast_radius="Modular",
+                start_line=30, end_line=40,
+            ),
+        ]
+        merged = FindingsList(findings=[_make_finding(issue_title="Merged", severity="Critical")])
+        llm = _make_stub_llm(merged)
+
+        result = _merge_group_via_llm(group, llm)
+
+        assert result[0].agent == "hunter"
+        assert result[0].co_agents == ["guardian"]
+
+    def test_cross_agent_three_agents_co_agents_sorted(self):
+        """Three distinct agents → co_agents lists the non-survivor agents, sorted."""
+        group = [
+            _make_finding(agent="guardian", severity="Critical"),
+            _make_finding(agent="hunter", severity="Warning", start_line=30, end_line=40),
+            _make_finding(agent="inquisitor", severity="Suggestion", start_line=50, end_line=60),
+        ]
+        merged = FindingsList(findings=[_make_finding(issue_title="Merged", severity="Critical")])
+        llm = _make_stub_llm(merged)
+
+        result = _merge_group_via_llm(group, llm)
+
+        assert result[0].agent == "guardian"
+        assert result[0].co_agents == ["hunter", "inquisitor"]
+
+    def test_legacy_untagged_merge_is_transparent(self):
+        """Untagged sources (agent=None) leave merged findings unchanged."""
+        group = [
+            _make_finding(agent=None, severity="Critical"),
+            _make_finding(agent=None, severity="Warning", start_line=30, end_line=40),
+        ]
+        merged = FindingsList(findings=[_make_finding(issue_title="Merged", severity="Critical")])
+        llm = _make_stub_llm(merged)
+
+        result = _merge_group_via_llm(group, llm)
+
+        assert result is not None and len(result) == 1
+        assert result[0].agent is None
+        assert result[0].co_agents is None
+
+    def test_semantic_dedup_propagates_agent_on_singleton(self):
+        """A tagged singleton passes through deduplicate_semantic with its agent."""
+        f = _make_finding(agent="guardian", issue_title="Solo finding")
+        llm = _make_stub_llm(None)
+
+        result = deduplicate_semantic([f], llm)
+
+        assert len(result) == 1
+        assert result[0].agent == "guardian"
+        llm.with_structured_output.assert_not_called()
+
+    def test_semantic_dedup_merges_cross_agent_with_co_agents(self):
+        """deduplicate_semantic merges a cross-agent group and records co_agents."""
+        group = [
+            _make_finding(agent="guardian", severity="Critical"),
+            _make_finding(agent="hunter", severity="Warning", start_line=30, end_line=40),
+        ]
+        merged = FindingsList(findings=[_make_finding(issue_title="Merged", severity="Critical")])
+        llm = _make_stub_llm(merged)
+
+        result = deduplicate_semantic(group, llm)
+
+        assert len(result) == 1
+        assert result[0].agent == "guardian"
+        assert result[0].co_agents == ["hunter"]
+
+    def test_with_merge_attribution_does_not_mutate_inputs(self):
+        """The helper returns new objects and leaves the LLM-merged findings intact."""
+        merged = [_make_finding(issue_title="Merged", agent=None)]
+        sources = [
+            _make_finding(agent="guardian", severity="Critical"),
+            _make_finding(agent="hunter", severity="Warning", start_line=30, end_line=40),
+        ]
+
+        out = _with_merge_attribution(merged, sources)
+
+        assert out is not merged
+        assert out[0].agent == "guardian"
+        assert out[0].co_agents == ["hunter"]
+        # Inputs untouched.
+        assert merged[0].agent is None
+        assert merged[0].co_agents is None
 
 
 # ===========================================================================
