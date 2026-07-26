@@ -1,8 +1,14 @@
-"""Markdown report renderer — turns a FindingsList JSON + summary into a
-human-readable markdown audit report.
+"""Compact/summary Markdown renderer — turns a FindingsList JSON + summary into
+a human-readable markdown audit *table*.
 
-Pure function: easy to test without DB/HTTP. The scan download endpoint calls
-this when ``format=markdown`` is requested.
+Pure function: easy to test without DB/HTTP.
+
+Finding Output Unification (PR 3): this is the **compact/summary-only** path.
+The default ``GET /scans/{id}/download?format=markdown`` now serves the rich CLI
+report persisted as ``findings["markdown_report"]`` (byte-identical to
+``centynel audit``). This table renderer is reached only via the explicit
+``?format=markdown&summary=1`` querystring, or as the backward-compatible
+fallback for legacy scans that have no persisted ``markdown_report``.
 """
 
 from typing import Any
@@ -11,9 +17,10 @@ from typing import Any
 def render_findings_markdown(
     findings_json: dict[str, Any] | None, summary: dict[str, Any] | None
 ) -> str:
-    """Render a FindingsList JSON + summary dict as a markdown string.
+    """Render a FindingsList JSON + summary dict as a compact markdown *table*.
 
     Defensive against missing/None inputs (e.g. failed scans with no findings).
+    This is the ``summary=1`` / legacy-fallback renderer, not the rich report.
     """
     findings = (
         findings_json.get("findings") if isinstance(findings_json, dict) else None

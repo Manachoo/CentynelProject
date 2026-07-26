@@ -239,9 +239,22 @@ async def list_scans(
 async def download_report(
     scan_id: UUID,
     format: str = "json",
+    summary: int = 0,
     user: dict = Depends(get_current_user),
 ):
-    """Download the audit report in the requested format."""
+    """Download the audit report in the requested format.
+
+    Markdown outputs (Finding Output Unification, PR 3):
+
+    - ``?format=markdown`` (default) serves the rich CLI report persisted as
+      ``findings["markdown_report"]`` byte-for-byte — identical to
+      ``centynel audit`` output. Scans persisted before that key existed fall
+      back to the compact table renderer.
+    - ``?format=markdown&summary=1`` always returns the compact table-format
+      summary (``render_findings_markdown``), regardless of the persisted report.
+
+    The ``summary`` query string has no effect on other formats.
+    """
     conn = _get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -260,18 +273,27 @@ async def download_report(
         raise HTTPException(status_code=400, detail="Scan not completed")
 
     findings = row["findings"]
-    summary = row.get("summary")
+    summary_data = row.get("summary")
     if format == "json":
         return findings
 
     if format == "markdown":
-        markdown = render_findings_markdown(findings, summary)
+        rich_md = findings.get("markdown_report") if isinstance(findings, dict) else None
+        if summary:
+            # Explicit compact table renderer (backward-compatible path).
+            markdown = render_findings_markdown(findings, summary_data)
+        elif rich_md:
+            # Unify Markdown: serve the persisted rich CLI report byte-for-byte.
+            markdown = rich_md
+        else:
+            # Legacy scans persisted without markdown_report: table fallback.
+            markdown = render_findings_markdown(findings, summary_data)
         return Response(content=markdown, media_type="text/markdown")
 
     if format == "pdf":
         pdf_bytes = render_findings_pdf(
             findings,
-            summary,
+            summary_data,
             repo_url=row.get("repo_url", ""),
             scan_date=row.get("created_at"),
         )

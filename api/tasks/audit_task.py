@@ -160,7 +160,22 @@ def _save_findings(conn, scan_id: str, findings: dict) -> None:
     No source code stored. Fingerprints (sha256 of category|file_path|title)
     are stored in the ``finding_fingerprints`` JSONB column and consumed by the
     diff endpoint so storage and comparison never drift apart.
+
+    Finding Output Unification (PR 3): the rich CLI Markdown report arrives from
+    the audit container under the ``report`` key. It is renamed to the canonical
+    ``markdown_report`` key here so ``/scans/{id}/download?format=markdown`` can
+    serve byte-identical content to ``centynel audit`` without regenerating the
+    report. Scans persisted before this change have no ``markdown_report`` and the
+    endpoint falls back to the compact table renderer.
     """
+    # Rename the rich report key emitted by the CLI to the canonical download key.
+    # ``pop`` removes the redundant ``report`` (nothing reads it from the JSONB);
+    # markdown_report is only set when a report exists, so report-less fixtures and
+    # legacy shapes persist verbatim without a null ``markdown_report`` key.
+    _rich_report = findings.pop("report", None)
+    if _rich_report is not None and "markdown_report" not in findings:
+        findings["markdown_report"] = _rich_report
+
     summary = _extract_summary(findings)
     fingerprints = build_fingerprint_index(findings)
     sql = (

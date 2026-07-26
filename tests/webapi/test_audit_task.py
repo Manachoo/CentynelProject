@@ -204,3 +204,50 @@ class TestSaveFindings:
         summary = audit_task._extract_summary(findings)
         assert summary["total"] == 2
         assert "Injection" in summary["categories"]
+
+    # ── Finding Output Unification (PR 3): persist the rich report ───────────
+
+    def test_persists_markdown_report_renamed_from_report(self, monkeypatch):
+        """PR 3: the container's rich CLI ``report`` is stored under
+        ``markdown_report`` so the download endpoint serves byte-identical output."""
+        conn = MagicMock()
+        cur = MagicMock()
+        conn.cursor.return_value.__enter__.return_value = cur
+        conn.cursor.return_value.__exit__.return_value = False
+
+        findings = {
+            "findings": [
+                {"category": "Injection", "file_path": "src/a.py",
+                 "issue_title": "SQLi", "start_line": 1, "end_line": 2},
+            ],
+            "report": "# Centynel Security Audit\n## SQLi\n- evidence\n",
+        }
+        audit_task._save_findings(conn, "scan-1", findings)
+
+        _sql, params = cur.execute.call_args.args
+        persisted = json.loads(params[0])
+        # The ``report`` key is renamed to the canonical ``markdown_report``.
+        assert "report" not in persisted
+        assert persisted["markdown_report"] == "# Centynel Security Audit\n## SQLi\n- evidence\n"
+        # The findings list stays intact for the renderer / diff endpoints.
+        assert len(persisted["findings"]) == 1
+
+    def test_save_findings_without_report_keeps_dict_verbatim(self, monkeypatch):
+        """No ``report`` key → nothing renamed, no ``markdown_report`` pollution
+        (legacy/test fixtures persist verbatim)."""
+        conn = MagicMock()
+        cur = MagicMock()
+        conn.cursor.return_value.__enter__.return_value = cur
+        conn.cursor.return_value.__exit__.return_value = False
+
+        findings = {"findings": [
+            {"category": "Injection", "file_path": "src/a.py",
+             "issue_title": "SQLi", "start_line": 1, "end_line": 2},
+        ]}
+        audit_task._save_findings(conn, "scan-1", findings)
+
+        _sql, params = cur.execute.call_args.args
+        persisted = json.loads(params[0])
+        assert "markdown_report" not in persisted
+        assert "report" not in persisted
+        assert persisted["findings"] == findings["findings"]
