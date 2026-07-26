@@ -59,6 +59,7 @@ export default function ReportView({ params }: { params: Promise<{ id: string }>
         findings={findings}
         summary={scan.summary}
         repoUrl={scan.repo_url}
+        diagnostics={scan.diagnostics}
       />
     </div>
   );

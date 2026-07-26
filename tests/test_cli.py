@@ -398,6 +398,103 @@ class TestJsonFormatFlag:
         # Default format is markdown — write_report should be called.
         _mock_deps["write"].assert_called_once()
 
+    def test_format_json_includes_diagnostics(self, monkeypatch: pytest.MonkeyPatch, _mock_deps):
+        """SDD llm-finding-gap: ``diagnostics`` rides alongside the JSON payload.
+
+        The CLI emits ``result.get("diagnostics", [])`` in the audit JSON
+        output (cli.py around line 408), so a scan that produced diagnostics
+        surfaces them via ``--format json`` for downstream tooling / API
+        ingestion. This is the wire-format contract used by ``audit_task``.
+        """
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+        monkeypatch.delenv("IA_PROVIDER", raising=False)
+        monkeypatch.delenv("IA_MODEL", raising=False)
+        monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
+        monkeypatch.delenv("IA_OUTPUT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_IMAGE", raising=False)
+        monkeypatch.delenv("IA_DOCKER_MEM_LIMIT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_DOCKER_CPU_PERIOD", raising=False)
+        monkeypatch.delenv("IA_DOCKER_CPU_QUOTA", raising=False)
+
+        diagnostic_payload = [
+            {
+                "agent": "guardian",
+                "model": "claude-sonnet-4-20250514",
+                "provider": "anthropic",
+                "input_state": {
+                    "code_context_chars": 4200,
+                    "code_context_empty": False,
+                    "heatmap_findings": 12,
+                    "valid_files": 87,
+                },
+                "raw_response_preview": "raw LLM output text preview",
+                "raw_response_length": 700,
+                "parse_error": None,
+                "findings_emitted": 5,
+                "findings_validated": 3,
+                "validation_drops": [
+                    {
+                        "finding_index": 2,
+                        "validator": "_reject_placeholders",
+                        "field": "evidence",
+                        "value_preview": "string",
+                        "finding_preview": "<snippet>",
+                        "agent_source": None,
+                        "file_path": None,
+                        "issue_title": None,
+                    },
+                ],
+                "validation_drops_overflow": 0,
+                "sast_verdicts": None,
+                "error": None,
+            },
+        ]
+        _mock_deps["run_audit"].return_value = {
+            "report": "# Security Report",
+            "findings": [],
+            "diagnostics": diagnostic_payload,
+        }
+
+        result = runner.invoke(app, [
+            "audit", "https://github.com/user/repo",
+            "--format", "json", "--quiet",
+        ])
+        assert result.exit_code == 0
+
+        parsed = json.loads(result.output)
+        assert "diagnostics" in parsed
+        assert parsed["diagnostics"] == diagnostic_payload
+        # The record shape preserved through the JSON serialization round-trip:
+        assert parsed["diagnostics"][0]["agent"] == "guardian"
+        assert parsed["diagnostics"][0]["findings_emitted"] == 5
+        assert parsed["diagnostics"][0]["validation_drops"][0]["validator"] == "_reject_placeholders"
+
+    def test_format_json_defaults_to_empty_diagnostics_when_absent(
+        self, monkeypatch: pytest.MonkeyPatch, _mock_deps,
+    ):
+        """Scans that produced no diagnostics key still emit ``[]`` (no null)."""
+        monkeypatch.setenv("IA_API_KEY", "test-key")
+        monkeypatch.delenv("IA_PROVIDER", raising=False)
+        monkeypatch.delenv("IA_MODEL", raising=False)
+        monkeypatch.delenv("IA_SAST_TIMEOUT", raising=False)
+        monkeypatch.delenv("IA_TOKEN_BUDGET", raising=False)
+        monkeypatch.delenv("IA_OUTPUT", raising=False)
+
+        # run_audit returns no "diagnostics" key at all (legacy / pre-instrument code path).
+        _mock_deps["run_audit"].return_value = {"report": "# Clean", "findings": []}
+
+        result = runner.invoke(app, [
+            "audit", "https://github.com/user/repo",
+            "--format", "json", "--quiet",
+        ])
+        assert result.exit_code == 0
+
+        parsed = json.loads(result.output)
+        # `result.get("diagnostics", [])` falls back to empty list, never null.
+        assert parsed["diagnostics"] == []
+
 
 class TestDockerFlag:
     """Test --docker flag delegates to DockerAuditRunner."""

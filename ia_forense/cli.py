@@ -405,6 +405,7 @@ def audit(
                         "status": "completed",
                         "repository": github_url,
                         "findings": [f.model_dump() for f in findings],
+                        "diagnostics": result.get("diagnostics", []),
                         "report": report,
                         "tools_executed": tools_executed,
                         "exit_code": 0,

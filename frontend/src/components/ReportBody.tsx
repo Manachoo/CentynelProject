@@ -13,8 +13,26 @@
 
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
-import type { AuditFinding, ScanSummary } from "@/lib/api";
+import type {
+  AgentDiagnostics,
+  AuditFinding,
+  ScanSummary,
+  SASTVerdictRecord,
+  ValidationDrop,
+} from "@/lib/api";
 import { FindingCard, groupByCategory } from "@/components/FindingCard";
+
+// Agent id → display label. Identifiers come from the backend node names; for
+// unknown agents we fall back to the raw id (capitalized).
+const AGENT_LABELS: Record<string, string> = {
+  guardian: "Guardián",
+  hunter: "Cazador",
+  inquisitor: "Inquisidor",
+  sast_summarizer: "Resumidor SAST",
+  threat_modeling: "Modelado de Amenazas",
+};
+const agentLabel = (id?: string) =>
+  (id && AGENT_LABELS[id]) || (id ? id.charAt(0).toUpperCase() + id.slice(1) : "Agente");
 
 function SummaryCard({
   label,
@@ -37,13 +55,17 @@ export function ReportBody({
   findings,
   summary,
   repoUrl,
+  diagnostics,
 }: {
   findings: AuditFinding[];
   summary: ScanSummary | null;
   repoUrl: string;
+  diagnostics?: AgentDiagnostics[] | null;
 }) {
   const t = useTranslations("ReportBody");
+  const td = useTranslations("ReportBody.diagnostics");
   const grouped = useMemo(() => groupByCategory(findings), [findings]);
+  const hasDiagnostics = !!diagnostics && diagnostics.length > 0;
 
   const sastSources = useMemo(() => {
     const origins = new Set<string>();
@@ -123,6 +145,182 @@ export function ReportBody({
           ))
         )}
       </div>
+
+      {/* Per-agent LLM diagnostics (SDD llm-finding-gap, REQ-6).
+          Collapsed by default; hidden entirely for legacy scans that
+          have no diagnostics key (the backend computed_field reads it as
+          None, so `hasDiagnostics` is false). */}
+      {hasDiagnostics && (
+        <details
+          className="border border-border rounded-xl overflow-hidden"
+          data-testid="agent-diagnostics"
+        >
+          <summary className="bg-black/20 px-6 py-3 cursor-pointer hover:bg-black/30 transition-colors flex items-center gap-3">
+            <span className="text-lg font-bold">{td("heading")}</span>
+            <span className="text-sm text-gray-500">
+              {td("agentCount", { count: diagnostics!.length })}
+            </span>
+          </summary>
+          <div className="p-4 space-y-4">
+            {diagnostics!.map((d, i) => (
+              <div
+                key={d.agent ?? `agent-${i}`}
+                className="border border-border rounded-lg p-4 space-y-2"
+                data-testid="agent-diagnostics-card"
+              >
+                {/* Agent name + model + provider */}
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-bold">{agentLabel(d.agent)}</span>
+                  {d.model && (
+                    <span className="text-sm text-gray-400">
+                      {td("model", { value: d.model })}
+                    </span>
+                  )}
+                  {d.provider && (
+                    <span className="text-sm text-gray-400">
+                      {td("provider", { value: d.provider })}
+                    </span>
+                  )}
+                </div>
+
+                {/* Crash / parse-error badges (a documented 0-finding cause) */}
+                {d.error && (
+                  <div className="text-destructive text-sm">
+                    {"⚠ "}
+                    <span>{td("error")}</span>
+                    {" — "}
+                    {d.error}
+                  </div>
+                )}
+                {d.parse_error && (
+                  <div className="text-amber-400 text-sm">
+                    <span>{td("parseError", { value: d.parse_error })}</span>
+                  </div>
+                )}
+
+                {/* Input-state snapshot */}
+                {d.input_state && (
+                  <div className="text-sm text-gray-400 space-y-0.5">
+                    <div className="text-gray-300 font-semibold">{td("input")}</div>
+                    <div>
+                      {td("inputChars", {
+                        count: d.input_state.code_context_chars ?? 0,
+                      })}
+                      {d.input_state.code_context_empty
+                        ? ` · ${td("inputEmpty")}`
+                        : ""}
+                    </div>
+                    <div>
+                      {td("inputHeatmap", {
+                        count: d.input_state.heatmap_findings ?? 0,
+                      })}
+                    </div>
+                    <div>
+                      {td("inputFiles", {
+                        count: d.input_state.valid_files ?? 0,
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Emit / validated counts */}
+                <div className="flex gap-6 text-sm">
+                  <span>
+                    <span className="text-gray-500">{td("emitted")}</span>{" "}
+                    <span className="font-bold">
+                      {td("emittedCount", { count: d.findings_emitted ?? 0 })}
+                    </span>
+                  </span>
+                  <span>
+                    <span className="text-gray-500">{td("validated")}</span>{" "}
+                    <span className="font-bold">
+                      {td("validatedCount", { count: d.findings_validated ?? 0 })}
+                    </span>
+                  </span>
+                </div>
+
+                {/* Validation drops (capped at 20 + "+N more" counter) */}
+                {(d.validation_drops?.length ?? 0) > 0 && (
+                  <div>
+                    <div className="text-sm font-bold">{td("drops")}</div>
+                    <table className="w-full text-sm">
+                      <thead className="text-left text-gray-500">
+                        <tr>
+                          <th className="pr-3 py-1">{td("dropValidator")}</th>
+                          <th className="pr-3 py-1">{td("dropField")}</th>
+                          <th className="pr-3 py-1">{td("dropValue")}</th>
+                          <th className="pr-3 py-1">{td("dropPreview")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {d.validation_drops!.map((drop: ValidationDrop, j: number) => (
+                          <tr key={j} className="border-t border-border">
+                            <td className="pr-3 py-1 font-mono text-xs">
+                              {drop.validator ?? "—"}
+                            </td>
+                            <td className="pr-3 py-1 font-mono text-xs">
+                              {drop.field ?? "—"}
+                            </td>
+                            <td className="pr-3 py-1 font-mono text-xs">
+                              {drop.value_preview ?? "—"}
+                            </td>
+                            <td className="pr-3 py-1 font-mono text-xs">
+                              {drop.finding_preview ?? "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {d.validation_drops_overflow &&
+                      d.validation_drops_overflow > 0 && (
+                        <div className="text-xs text-gray-500 mt-1">
+                          {td("overflow", { count: d.validation_drops_overflow })}
+                        </div>
+                      )}
+                  </div>
+                )}
+
+                {/* SAST verdicts (sast_summarizer only) */}
+                {d.sast_verdicts && d.sast_verdicts.length > 0 && (
+                  <div>
+                    <div className="text-sm font-bold">{td("verdicts")}</div>
+                    <table className="w-full text-sm">
+                      <thead className="text-left text-gray-500">
+                        <tr>
+                          <th className="pr-3 py-1">{td("verdictIndex")}</th>
+                          <th className="pr-3 py-1">{td("verdictVerdict")}</th>
+                          <th className="pr-3 py-1">{td("verdictReasoning")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {d.sast_verdicts.map((v: SASTVerdictRecord, j: number) => (
+                          <tr key={j} className="border-t border-border">
+                            <td className="pr-3 py-1">{v.finding_index ?? j}</td>
+                            <td className="pr-3 py-1 font-mono text-xs">
+                              {v.verdict ?? "—"}
+                            </td>
+                            <td className="pr-3 py-1">{v.reasoning ?? "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Raw response preview (500-char cap) */}
+                {d.raw_response_preview && (
+                  <div>
+                    <div className="text-sm text-gray-500">{td("rawPreview")}</div>
+                    <pre className="bg-black/20 p-2 rounded text-xs overflow-x-auto mt-1 font-mono">
+                      {d.raw_response_preview}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

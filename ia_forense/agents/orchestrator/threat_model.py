@@ -14,9 +14,17 @@ from typing import Any, Dict, Optional
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
+from ia_forense.agents.diagnostics import (
+    DiagnosticsCollector,
+    build_error_diagnostic,
+    build_input_state,
+    build_specialist_diagnostic,
+)
 from ia_forense.models.schema import ThreatModel
 
 logger = logging.getLogger(__name__)
+
+_THREAT_AGENT = "threat_modeling"
 
 THREAT_MODELING_SYSTEM_PROMPT = """\
 You are a threat modeling analyst. Your role is to perform a HIGH-LEVEL \
@@ -90,6 +98,7 @@ def run_threat_modeling(
     *,
     prompt: Optional[ChatPromptTemplate] = None,
     usage_handler: Optional[Any] = None,
+    diagnostics_collector: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Run the threat modeling agent and return the result as a dict.
 
@@ -106,15 +115,27 @@ def run_threat_modeling(
             to capture token usage across OpenAI-compatible providers. When
             ``None`` (default) no callbacks are attached and behaviour is
             unchanged.
+        diagnostics_collector: Optional ``DiagnosticsCollector`` capturing the
+            raw LLM response for observability. Attached BEFORE
+            ``usage_handler`` in ``config={"callbacks": [collector,
+            usage_handler]}`` so it never replaces usage tracking. When ``None``
+            (default) finding production is unchanged.
 
     Returns:
-        Dict with ``threat_model`` key containing the model dump or empty dict.
+        Dict with ``threat_model`` key containing the model dump or empty dict,
+        plus a ``diagnostics`` key with a one-element record (model + input
+        state, no findings — threat modeling is a pre-analysis step).
     """
+    instrumented = diagnostics_collector is not None
+    input_state = build_input_state({"heatmap": heatmap, "code_context": code_context}) if instrumented else {}
     try:
         chain = create_threat_modeling_agent(llm, prompt=prompt)
+        # Collector precedes usage_handler (never replaces it). Empty list → no
+        # ``config`` passed, preserving the un-instrumented call signature.
+        callbacks = [c for c in (diagnostics_collector, usage_handler) if c is not None]
         invoke_kwargs: Dict[str, Any] = {}
-        if usage_handler is not None:
-            invoke_kwargs["config"] = {"callbacks": [usage_handler]}
+        if callbacks:
+            invoke_kwargs["config"] = {"callbacks": callbacks}
         result: ThreatModel = chain.invoke(
             {
                 "heatmap": str(heatmap),
@@ -122,10 +143,22 @@ def run_threat_modeling(
             },
             **invoke_kwargs,
         )
-        return {"threat_model": result.model_dump()}
-    except Exception:
+        out: Dict[str, Any] = {"threat_model": result.model_dump()}
+        if instrumented:
+            out["diagnostics"] = [build_specialist_diagnostic(
+                agent=_THREAT_AGENT, llm=llm, collector=diagnostics_collector,
+                findings=[], valid_files=[], input_state=input_state,
+            )]
+        return out
+    except Exception as exc:
         logger.exception("Threat modeling agent failed, returning empty dict")
-        return {"threat_model": {}}
+        out = {"threat_model": {}}
+        if instrumented:
+            out["diagnostics"] = [build_error_diagnostic(
+                agent=_THREAT_AGENT, llm=llm, collector=diagnostics_collector,
+                input_state=input_state, exc=exc,
+            )]
+        return out
 
 
 def format_threat_model(tm: Dict[str, Any]) -> str:

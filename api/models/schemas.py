@@ -98,6 +98,22 @@ class ScanResponse(BaseModel):
                 return len(found)
         return 0
 
+    @computed_field
+    @property
+    def diagnostics(self) -> Optional[list]:
+        """Per-agent LLM diagnostics, read from the existing ``findings`` JSONB.
+
+        Rides inside ``scans.findings["diagnostics"]`` (alongside the
+        ``findings`` list), so no DB migration is needed. Legacy scans without
+        the key read back as ``None`` — the UI hides the section. SDD change
+        ``llm-finding-gap`` (design decision #5).
+        """
+        if self.findings and isinstance(self.findings, dict):
+            diag = self.findings.get("diagnostics")
+            if isinstance(diag, list):
+                return diag
+        return None
+
 
 class ScanDetailResponse(ScanResponse):
     pass  # inherits findings (now on the base model)

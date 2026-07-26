@@ -174,6 +174,7 @@ export default function RepoDetailPage({
           findings={findings}
           summary={latestScan.summary}
           repoUrl={repoUrl}
+          diagnostics={latestScan.diagnostics}
         />
       </div>
 
