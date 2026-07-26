@@ -1,5 +1,6 @@
 # Python
 __pycache__/
+**/__pycache__/
 *.py[cod]
 *$py.class
 *.so
@@ -39,9 +40,11 @@ venv.bak/
 ia_forense.egg-info/
 build/
 dist/
+.next/
 
 # Generated reports
 reports/
+debug.log
 
 # CodeGraph index (local only)
 .codegraph/
@@ -51,3 +54,4 @@ reports/
 temps/
 /temps
 .centynel/
+.ia-forense/
