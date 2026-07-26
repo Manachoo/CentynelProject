@@ -43,6 +43,11 @@ export type BlastRadius = "Isolated" | "Modular" | "Systemic";
 
 export type Origin = "semgrep" | "gitleaks" | "trivy";
 
+// Per-finding specialist attribution (SDD finding-output-unification).
+// Mirrors `ia_forense/models/schema.py` AuditFinding.agent: the specialist that
+// emitted this finding. Null/absent for legacy or SAST-tagged findings.
+export type Agent = "guardian" | "hunter" | "inquisitor" | "sast_summarizer";
+
 export type Category =
   | "Injection"
   | "Broken Access Control"
@@ -58,6 +63,11 @@ export interface AuditFinding {
   severity: Severity;
   blast_radius: BlastRadius | null;
   origin: Origin | null;
+  // Specialist that emitted this finding (SDD finding-output-unification).
+  // `agent` is null/absent for legacy or SAST-tool-tagged findings.
+  // `co_agents` are other specialists merged here by semantic dedup (display only).
+  agent?: Agent | null;
+  co_agents?: string[] | null;
   file_path: string;
   start_line: number;
   end_line: number;
@@ -69,6 +79,53 @@ export interface AuditFinding {
 
 export interface FindingsList {
   findings: AuditFinding[];
+}
+
+// ── Agent Diagnostics (SDD llm-finding-gap) ────────────────────────────
+//
+// Per-agent observability records emitted by the LLM pipeline (captured
+// BEFORE `with_structured_output` consumes the raw response). All fields are
+// optional so legacy scans (created before diagnostics) still deserialize.
+
+export interface InputState {
+  code_context_chars?: number;
+  code_context_empty?: boolean;
+  heatmap_findings?: number;
+  valid_files?: number;
+}
+
+export interface ValidationDrop {
+  finding_index?: number;
+  validator?: string;
+  field?: string | null;
+  value_preview?: string;
+  finding_preview?: string;
+  // REQ-7: only present for `_validate_findings` (file-inventory) drops.
+  agent_source?: string | null;
+  file_path?: string | null;
+  issue_title?: string | null;
+}
+
+export interface SASTVerdictRecord {
+  finding_index?: number;
+  verdict?: string;
+  reasoning?: string;
+}
+
+export interface AgentDiagnostics {
+  agent?: string;
+  model?: string | null;
+  provider?: string | null;
+  input_state?: InputState;
+  raw_response_preview?: string;
+  raw_response_length?: number;
+  parse_error?: string | null;
+  findings_emitted?: number;
+  findings_validated?: number;
+  validation_drops?: ValidationDrop[];
+  validation_drops_overflow?: number;
+  sast_verdicts?: SASTVerdictRecord[] | null;
+  error?: string | null;
 }
 
 // ── API Schema Types (api/models/schemas.py) ───────────────────────────
@@ -95,6 +152,9 @@ export interface ScanResponse {
   findings: FindingsList | null;
   sast_summary?: ScanSummary | null;
   findings_count?: number;
+  // Per-agent LLM diagnostics (backend `@computed_field`, SDD llm-finding-gap).
+  // `null` for legacy scans created before diagnostics existed.
+  diagnostics?: AgentDiagnostics[] | null;
 }
 
 export type ScanDetailResponse = ScanResponse;

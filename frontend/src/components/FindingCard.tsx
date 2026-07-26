@@ -13,6 +13,7 @@ import type {
   Severity,
   BlastRadius,
   Origin,
+  Agent,
 } from "@/lib/api";
 
 // ── Style maps ──────────────────────────────────────────────────────────
@@ -33,6 +34,16 @@ export const ORIGIN_STYLES: Record<NonNullable<Origin>, string> = {
   semgrep: "bg-purple-500/10 text-purple-400 border-purple-500/20",
   gitleaks: "bg-amber-500/10 text-amber-400 border-amber-500/20",
   trivy: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+};
+
+// Per-agent badge colors (SDD finding-output-unification): each specialist
+// gets a distinct hue so a glance identifies who emitted the finding.
+// guardian=emerald, hunter=amber, inquisitor=violet, sast_summarizer=slate.
+export const AGENT_STYLES: Record<Agent, string> = {
+  guardian: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+  hunter: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+  inquisitor: "bg-violet-500/10 text-violet-400 border-violet-500/20",
+  sast_summarizer: "bg-slate-500/10 text-slate-400 border-slate-500/20",
 };
 
 // Sort ranks — higher = more severe, rendered first.
@@ -91,6 +102,7 @@ export function FindingCard({
   const tSeverity = useTranslations("Severity");
   const tBlast = useTranslations("Blast");
   const tOrigin = useTranslations("Origin");
+  const tAgent = useTranslations("Agent");
 
   return (
     <div className="bg-card border border-border rounded-xl p-6 shadow-lg">
@@ -117,6 +129,13 @@ export function FindingCard({
               className={`border px-2 py-1 rounded text-xs font-bold uppercase ${ORIGIN_STYLES[f.origin]}`}
             >
               {tOrigin(f.origin)}
+            </span>
+          )}
+          {f.agent && (
+            <span
+              className={`border px-2 py-1 rounded text-xs font-bold uppercase ${AGENT_STYLES[f.agent]}`}
+            >
+              {tAgent(f.agent)}
             </span>
           )}
         </div>

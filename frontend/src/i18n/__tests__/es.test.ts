@@ -17,6 +17,7 @@ const NAMESPACES = [
   "Severity",
   "Blast",
   "Origin",
+  "Agent",
   "RepoCard",
   "SeverityBar",
   "StatusBadge",
@@ -48,7 +49,7 @@ describe("es.json catalog", () => {
     expect(Object.keys(es as object).length).toBeGreaterThan(0);
   });
 
-  it("defines all 22 required top-level namespaces", () => {
+  it("defines all 23 required top-level namespaces", () => {
     for (const ns of NAMESPACES) {
       expect(es as Record<string, unknown>).toHaveProperty(ns);
       expect(pick(es, ns)).toBeTruthy();
@@ -119,6 +120,34 @@ describe("es.json catalog", () => {
     "ReportBody.category.Race Condition",
     "ReportBody.category.Trust Boundary",
     "ReportBody.category.Dependency Vulnerability",
+    // SDD llm-finding-gap — REQ-6 diagnostics section keys must stay pinned.
+    "ReportBody.diagnostics.heading",
+    "ReportBody.diagnostics.agentCount",
+    "ReportBody.diagnostics.model",
+    "ReportBody.diagnostics.provider",
+    "ReportBody.diagnostics.input",
+    "ReportBody.diagnostics.inputChars",
+    "ReportBody.diagnostics.inputEmpty",
+    "ReportBody.diagnostics.inputHeatmap",
+    "ReportBody.diagnostics.inputFiles",
+    "ReportBody.diagnostics.emitted",
+    "ReportBody.diagnostics.validated",
+    "ReportBody.diagnostics.emittedCount",
+    "ReportBody.diagnostics.validatedCount",
+    "ReportBody.diagnostics.drops",
+    "ReportBody.diagnostics.dropsEmpty",
+    "ReportBody.diagnostics.dropValidator",
+    "ReportBody.diagnostics.dropField",
+    "ReportBody.diagnostics.dropValue",
+    "ReportBody.diagnostics.dropPreview",
+    "ReportBody.diagnostics.overflow",
+    "ReportBody.diagnostics.verdicts",
+    "ReportBody.diagnostics.verdictIndex",
+    "ReportBody.diagnostics.verdictVerdict",
+    "ReportBody.diagnostics.verdictReasoning",
+    "ReportBody.diagnostics.error",
+    "ReportBody.diagnostics.parseError",
+    "ReportBody.diagnostics.rawPreview",
     "FindingCard.target",
     "FindingCard.dataFlow",
     "FindingCard.proof",
@@ -131,6 +160,10 @@ describe("es.json catalog", () => {
     "Origin.semgrep",
     "Origin.gitleaks",
     "Origin.trivy",
+    "Agent.guardian",
+    "Agent.hunter",
+    "Agent.inquisitor",
+    "Agent.sast_summarizer",
     "RepoCard.scans",
     "SeverityBar.criticalShort",
     "StatusBadge.label.pending",

@@ -8,7 +8,7 @@
     "history": "Historial",
     "configs": "Configuraciones",
     "about": "Acerca de",
-    "version": "v test alucinacion v2"
+    "version": "v finding-gap diag"
   },
   "ScanForm": {
     "heading": "Inicializar Escaneo",
@@ -67,6 +67,35 @@
       "Race Condition": "Condición de Carrera",
       "Trust Boundary": "Límite de Confianza",
       "Dependency Vulnerability": "Vulnerabilidad de Dependencia"
+    },
+    "diagnostics": {
+      "heading": "Diagnóstico de Agentes",
+      "agentCount": "{count, plural, one {# agente} other {# agentes}}",
+      "model": "Modelo: {value}",
+      "provider": "Proveedor: {value}",
+      "input": "Estado de entrada",
+      "inputChars": "Contexto: {count} caracteres",
+      "inputEmpty": "contexto vacío",
+      "inputHeatmap": "SAST: {count} hallazgos",
+      "inputFiles": "Archivos válidos: {count}",
+      "emitted": "Emitidos",
+      "validated": "Validados",
+      "emittedCount": "{count}",
+      "validatedCount": "{count}",
+      "drops": "Descartes de validación",
+      "dropsEmpty": "Sin descartes",
+      "dropValidator": "Validador",
+      "dropField": "Campo",
+      "dropValue": "Valor rechazado",
+      "dropPreview": "Hallazgo",
+      "overflow": "+{count} descartes más",
+      "verdicts": "Veredictos SAST",
+      "verdictIndex": "#",
+      "verdictVerdict": "Veredicto",
+      "verdictReasoning": "Fundamento",
+      "error": "Error del agente",
+      "parseError": "Salida de parseo: {value}",
+      "rawPreview": "Vista previa de respuesta"
     }
   },
   "FindingCard": {
@@ -88,6 +117,12 @@
     "semgrep": "Semgrep",
     "gitleaks": "Gitleaks",
     "trivy": "Trivy"
+  },
+  "Agent": {
+    "guardian": "Guardián",
+    "hunter": "Cazador",
+    "inquisitor": "Inquisidor",
+    "sast_summarizer": "Resumidor SAST"
   },
   "RepoCard": {
     "scans": "{count, plural, one {# escaneo} other {# escaneos}}"
